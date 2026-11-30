@@ -675,6 +675,85 @@ test("shutdown answers queued requests with 503", async () => {
   await shutdown;
 });
 
+function rawGraphRequest(gateway, body) {
+  const req = http.request({
+    host: "127.0.0.1",
+    port: gateway.address().port,
+    method: "POST",
+    path: "/graphql",
+    agent: false,
+    headers: {
+      authorization: `Bearer ${TEST_TOKEN}`,
+      "content-type": "application/json",
+      "content-length": Buffer.byteLength(body),
+    },
+  });
+  req.on("error", () => {});
+  const result = new Promise((resolve) => {
+    req.on("response", (response) => {
+      const chunks = [];
+      response.on("data", (chunk) => chunks.push(chunk));
+      response.on("end", () => resolve({ status: response.statusCode, body: Buffer.concat(chunks).toString("utf8") }));
+    });
+  });
+  return { req, result };
+}
+
+test("a request whose body finishes after shutdown began is refused, not queued or forwarded", async () => {
+  const upstream = heldUpstream();
+  await makeGateway(upstream.handler, { maxInFlightUpstream: 4, queueWaitMs: 5_000 });
+  const gateway = gatewayServers[gatewayServers.length - 1];
+
+  const body = graphBody("Status");
+  const split = Math.floor(body.length / 2);
+  const { req, result } = rawGraphRequest(gateway, body);
+  req.write(body.slice(0, split));
+  // Let the gateway accept the headers and start reading the body.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  const shutdown = shutdownGatewayServer(gateway, 1_000);
+  req.end(body.slice(split));
+  const answer = await Promise.race([
+    result,
+    new Promise((resolve) => setTimeout(() => resolve({ status: "no answer", body: "null" }), 500)),
+  ]);
+  upstream.releaseAll();
+  assert.equal(answer.status, 503);
+  assert.deepEqual(JSON.parse(answer.body), { errors: [{ message: "Query gateway is shutting down" }] });
+  assert.equal(upstream.calls(), 0);
+  assert.equal(gateway.gatewayState.inFlight, 0);
+  assert.equal(gateway.gatewayState.waiters.length, 0);
+  await shutdown;
+});
+
+test("a client gone before it would queue does not hold a queue place or reach upstream", async () => {
+  const upstream = heldUpstream();
+  const lines = [];
+  await makeGateway(upstream.handler, {
+    maxInFlightUpstream: 1,
+    queueWaitMs: 5_000,
+    log: (line) => lines.push(line),
+  });
+  const gateway = gatewayServers[gatewayServers.length - 1];
+  const baseUrl = `http://127.0.0.1:${gateway.address().port}`;
+
+  const first = statusRequest(baseUrl);
+  await until(() => upstream.calls() === 1);
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const { req } = rawGraphRequest(gateway, graphBody("Status"));
+    req.end(graphBody("Status"), () => req.destroy());
+  }
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(gateway.gatewayState.waiters.length, 0);
+
+  upstream.releaseAll();
+  assert.equal((await first).status, 200);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(upstream.calls(), 1);
+  assert.equal(gateway.gatewayState.inFlight, 0);
+  assert.deepEqual(lines, []);
+});
+
 test("logs upstream failures and refusals in one line without variables", async () => {
   const lines = [];
   const failing = await makeGateway((_request, response) => {
