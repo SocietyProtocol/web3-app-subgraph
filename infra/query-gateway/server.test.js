@@ -274,6 +274,74 @@ test("accepts the Users profile-name lookup of the member search", async () => {
   assert.deepEqual(forwarded, [variables]);
 });
 
+/** The fields of the badge in the persisted Badge document, by name. */
+function badgeFields() {
+  const { parse, Kind } = require("graphql");
+  const operation = parse(query("Badge")).definitions[0];
+  const badge = operation.selectionSet.selections.find((field) => field.name.value === "badge");
+  return new Map(
+    badge.selectionSet.selections
+      .filter((field) => field.kind === Kind.FIELD)
+      .map((field) => [field.name.value, field]),
+  );
+}
+
+function firstArgument(field) {
+  const argument = field.arguments.find((entry) => entry.name.value === "first");
+  return argument && argument.value.value;
+}
+
+test("the Badge document brings the badge's creator, so the page needs no User request", () => {
+  const createdBy = badgeFields().get("createdBy");
+  assert.ok(createdBy, "Badge selects createdBy");
+  assert.deepEqual(
+    createdBy.selectionSet.selections.map((field) => field.name.value),
+    ["id", "name", "bio", "imageUrl"],
+  );
+});
+
+test("the Badge document lists up to 1000 holders and managers, not graph-node's default 100", () => {
+  const fields = badgeFields();
+  assert.equal(firstArgument(fields.get("holders")), "1000");
+  assert.equal(firstArgument(fields.get("managers")), "1000");
+  // The permission checks read the holders of the minter, burner and
+  // transferer badges: past 100 a holder would lose a right they have.
+  for (const role of ["minters", "burners", "transferers"]) {
+    const holders = fields.get(role).selectionSet.selections.find((field) => field.name.value === "holders");
+    assert.equal(firstArgument(holders), "1000", `${role}.holders`);
+  }
+});
+
+test("accepts the new Badge document and refuses the one before createdBy", async () => {
+  const forwarded = [];
+  const baseUrl = await makeGateway(async (upstreamRequest, response) => {
+    let raw = "";
+    for await (const chunk of upstreamRequest) raw += chunk;
+    forwarded.push(JSON.parse(raw));
+    response.end(JSON.stringify({ data: { badge: null } }));
+  });
+  const accepted = await request(baseUrl, {
+    headers: { "content-type": "application/json" },
+    body: graphBody("Badge", { id: "91" }),
+  });
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(forwarded, [{ query: query("Badge"), operationName: "Badge", variables: { id: "91" } }]);
+
+  // The client and the registry ship together: a client still on the old
+  // document is refused, not answered with a partial badge.
+  const previous = query("Badge")
+    .replace(/\n {4}createdBy \{\n(?: {6}\w+\n)+ {4}\}/, "")
+    .replaceAll("(first: 1000)", "");
+  assert.notEqual(previous, query("Badge"));
+  const refused = await request(baseUrl, {
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ query: previous, variables: { id: "91" } }),
+  });
+  assert.equal(refused.status, 400);
+  assert.match(await refused.text(), /approved persisted query/);
+  assert.equal(forwarded.length, 1);
+});
+
 test("still rejects CommunityMembers filters beyond the search shape", async () => {
   const baseUrl = await makeGateway((_request, response) =>
     response.end(JSON.stringify({ data: { communityMemberships: [] } })),
