@@ -296,7 +296,14 @@ test("the Badge document brings the badge's creator, so the page needs no User r
   assert.ok(createdBy, "Badge selects createdBy");
   assert.deepEqual(
     createdBy.selectionSet.selections.map((field) => field.name.value),
-    ["id", "name", "bio", "imageUrl"],
+    ["id", "name", "bio", "imageUrl", "metadata"],
+  );
+  // A profile's name, bio and image live on its Metadata entity (the User's
+  // own fields are null), so the creator needs them from there too.
+  const metadata = createdBy.selectionSet.selections.find((field) => field.name.value === "metadata");
+  assert.deepEqual(
+    metadata.selectionSet.selections.map((field) => field.name.value),
+    ["name", "bio", "imageUrl"],
   );
 });
 
@@ -330,9 +337,10 @@ test("accepts the new Badge document and refuses the one before createdBy", asyn
   // The client and the registry ship together: a client still on the old
   // document is refused, not answered with a partial badge.
   const previous = query("Badge")
-    .replace(/\n {4}createdBy \{\n(?: {6}\w+\n)+ {4}\}/, "")
+    .replace(/\n {4}createdBy \{\n(?: {6}.*\n)+ {4}\}/, "")
     .replaceAll("(first: 1000)", "");
-  assert.notEqual(previous, query("Badge"));
+  assert.doesNotMatch(previous, /createdBy/);
+  assert.doesNotMatch(previous, /first: 1000/);
   const refused = await request(baseUrl, {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ query: previous, variables: { id: "91" } }),
