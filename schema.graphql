@@ -253,7 +253,12 @@ type LockTransaction @entity(immutable: true) {
   amount: BigInt!
   lockDate: BigInt
   unlockDate: BigInt!
+  # "lock" and "claim" on every deployment; "upgrade" only from the tier-based
+  # VipManager, where amount is the new total locked amount.
   type: String!
+  # Tier (1 bronze, 2 silver, 3 gold) from the tier-based VipManager. Null for
+  # amount-based locks and for claims.
+  tierId: BigInt
 }
 
 type AuctionDetail @entity(immutable: false) {

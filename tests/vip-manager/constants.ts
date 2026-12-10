@@ -21,3 +21,8 @@ export const unlockTime2 = BigInt.fromI32(1683094249 + 180 * 24 * 3600);
 export const bronzeBadgeId = BigInt.fromI32(1);
 export const silverBadgeId = BigInt.fromI32(2);
 export const goldBadgeId = BigInt.fromI32(3);
+
+// Tier amounts of the tier-based VipManager on mainnet (bronzeAmount,
+// silverAmount, goldAmount): 400k, 2M and 10M SPEC with 18 decimals.
+export const bronzeAmount = BigInt.fromString("400000000000000000000000");
+export const silverAmount = BigInt.fromString("2000000000000000000000000");

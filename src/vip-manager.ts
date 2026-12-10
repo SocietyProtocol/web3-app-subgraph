@@ -1,9 +1,15 @@
-import { BigInt } from "@graphprotocol/graph-ts";
+import { Address, BigInt, ethereum } from "@graphprotocol/graph-ts";
 import { generateActivityId } from "./utils/community-membership";
+// The ABI carries both VipManager generations. graph codegen suffixes the
+// second overload with "1": TokensLocked1 and CommunityTierGranted1 are the
+// tier-based (4-arg) events.
 import {
   CommunityTierGranted,
+  CommunityTierGranted1 as CommunityTierGrantedWithRepresentative,
   CommunityTierRevoked,
+  TierUpgraded,
   TokensLocked,
+  TokensLocked1 as TierTokensLocked,
   TokensUnlocked,
 } from "../generated/SocietyVipManager/SocietyVipManager";
 import {
@@ -25,15 +31,20 @@ function tierIdToName(tierId: BigInt): string {
   return "unaffiliated";
 }
 
-export function handleCommunityTierGranted(event: CommunityTierGranted): void {
-  const communityId = event.params.communityId.toString();
+function recordCommunityTierGranted(
+  event: ethereum.Event,
+  communityIdParam: BigInt,
+  tierId: BigInt,
+  expiry: BigInt,
+): void {
+  const communityId = communityIdParam.toString();
   const community = Community.load(communityId);
   if (community == null) return;
 
-  const tierName = tierIdToName(event.params.tierId);
-  community.tierId = event.params.tierId;
+  const tierName = tierIdToName(tierId);
+  community.tierId = tierId;
   community.tierName = tierName;
-  community.tierExpiresAt = event.params.expiry;
+  community.tierExpiresAt = expiry;
   community.save();
 
   const activityId = generateActivityId(
@@ -46,10 +57,33 @@ export function handleCommunityTierGranted(event: CommunityTierGranted): void {
   activity.timestamp = event.block.timestamp;
   activity.blockNumber = event.block.number;
   activity.txHash = event.transaction.hash;
-  activity.tierId = event.params.tierId;
+  activity.tierId = tierId;
   activity.tierName = tierName;
-  activity.tierExpiresAt = event.params.expiry;
+  activity.tierExpiresAt = expiry;
   activity.save();
+}
+
+// Amount-based VipManager: CommunityTierGranted(communityId, tierId, expiry).
+export function handleCommunityTierGranted(event: CommunityTierGranted): void {
+  recordCommunityTierGranted(
+    event,
+    event.params.communityId,
+    event.params.tierId,
+    event.params.expiry,
+  );
+}
+
+// Tier-based VipManager adds an indexed representative address. The schema has
+// no representative field, so it is not stored.
+export function handleCommunityTierGrantedWithRepresentative(
+  event: CommunityTierGrantedWithRepresentative,
+): void {
+  recordCommunityTierGranted(
+    event,
+    event.params.communityId,
+    event.params.tierId,
+    event.params.expiry,
+  );
 }
 
 export function handleCommunityTierRevoked(event: CommunityTierRevoked): void {
@@ -80,19 +114,63 @@ export function handleCommunityTierRevoked(event: CommunityTierRevoked): void {
   activity.save();
 }
 
-export function handleTokensLocked(event: TokensLocked): void {
-  let userId = event.params.user.toHex();
+function saveLockTransaction(
+  event: ethereum.Event,
+  user: Address,
+  amount: BigInt,
+  unlockTime: BigInt,
+  lockType: string,
+  tierId: BigInt | null,
+): void {
   let tx = new LockTransaction(event.transaction.hash.toHex());
-  tx.userAddress = event.params.user;
+  tx.userAddress = user;
 
-  findOrCreateUser(event.params.user.toHexString());
+  findOrCreateUser(user.toHexString());
 
-  tx.user = userId;
-  tx.amount = event.params.amount;
+  tx.user = user.toHex();
+  tx.amount = amount;
   tx.lockDate = event.block.timestamp;
-  tx.unlockDate = event.params.unlockTime;
-  tx.type = "lock";
+  tx.unlockDate = unlockTime;
+  tx.type = lockType;
+  tx.tierId = tierId;
   tx.save();
+}
+
+// Amount-based VipManager: TokensLocked(user, amount, unlockTime).
+export function handleTokensLocked(event: TokensLocked): void {
+  saveLockTransaction(
+    event,
+    event.params.user,
+    event.params.amount,
+    event.params.unlockTime,
+    "lock",
+    null,
+  );
+}
+
+// Tier-based VipManager: TokensLocked(user, tierId, amount, unlockTime).
+export function handleTierTokensLocked(event: TierTokensLocked): void {
+  saveLockTransaction(
+    event,
+    event.params.user,
+    event.params.amount,
+    event.params.unlockTime,
+    "lock",
+    event.params.tierId,
+  );
+}
+
+// Tier-based VipManager: upgradeTier keeps the unlock time and pulls the
+// difference to the new tier amount. newAmount is the new total locked amount.
+export function handleTierUpgraded(event: TierUpgraded): void {
+  saveLockTransaction(
+    event,
+    event.params.user,
+    event.params.newAmount,
+    event.params.unlockTime,
+    "upgrade",
+    event.params.newTierId,
+  );
 }
 
 export function handleTokensUnlocked(event: TokensUnlocked): void {
