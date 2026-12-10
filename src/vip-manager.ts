@@ -114,6 +114,14 @@ export function handleCommunityTierRevoked(event: CommunityTierRevoked): void {
   activity.save();
 }
 
+// One transaction can emit several VIP events (unlock then lock, or lock then
+// upgradeTier, from a wallet batch or a contract caller), so the id includes
+// the log index. LockTransaction is immutable; a shared id would overwrite a
+// row or fail indexing.
+export function lockTransactionId(event: ethereum.Event): string {
+  return event.transaction.hash.toHex() + "-" + event.logIndex.toString();
+}
+
 function saveLockTransaction(
   event: ethereum.Event,
   user: Address,
@@ -122,7 +130,7 @@ function saveLockTransaction(
   lockType: string,
   tierId: BigInt | null,
 ): void {
-  let tx = new LockTransaction(event.transaction.hash.toHex());
+  let tx = new LockTransaction(lockTransactionId(event));
   tx.userAddress = user;
 
   findOrCreateUser(user.toHexString());
@@ -175,7 +183,7 @@ export function handleTierUpgraded(event: TierUpgraded): void {
 
 export function handleTokensUnlocked(event: TokensUnlocked): void {
   let userId = event.params.user.toHex();
-  let tx = new LockTransaction(event.transaction.hash.toHex());
+  let tx = new LockTransaction(lockTransactionId(event));
   tx.userAddress = event.params.user;
 
   findOrCreateUser(event.params.user.toHexString());
