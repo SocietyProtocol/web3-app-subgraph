@@ -6,6 +6,7 @@ import {
   log,
   test,
   mockIpfsFile,
+  dataSourceMock,
 } from "matchstick-as/assembly/index";
 import { Address, BigInt, Bytes } from "@graphprotocol/graph-ts";
 import { Badge, User } from "../../generated/schema";
@@ -19,7 +20,7 @@ import {
   handleTransferSingle,
   handleURI,
 } from "../../src/society-protocol-badges";
-import { protocolRoleFromBadgeName } from "../../src/protocol-roles";
+import { protocolRoleForBadge } from "../../src/protocol-roles";
 import {
   createBadgeCreatedEvent,
   createBadgeModifiedEvent,
@@ -49,7 +50,7 @@ function createAndSaveBadge(
   badge.isOfficial = isOfficial;
   badge.isCommunity = false;
   badge.isProfile = false;
-  badge.protocolRole = protocolRoleFromBadgeName(name);
+  badge.protocolRole = protocolRoleForBadge("mainnet", id);
   badge.hookAddress = new Bytes(0);
   badge.createdAt = BigInt.fromI32(1683094249);
   badge.uri = uri;
@@ -1251,6 +1252,72 @@ describe("Society Protocol Badges Mappings", () => {
 
       assert.fieldEquals("Badge", "13", "protocolRole", "GOVERNOR");
       assert.fieldEquals("Badge", "16", "protocolRole", "NONE");
+    });
+
+    test("Should not give a role to a badge that is only named like one", () => {
+      // Anyone can create an individual badge called "Governor".
+      handleBadgeCreated(
+        createBadgeCreatedEvent(
+          BigInt.fromI32(500),
+          "Governor",
+          false,
+          BigInt.fromI32(1683094249),
+        ),
+      );
+      assert.fieldEquals("Badge", "500", "protocolRole", "NONE");
+    });
+
+    test("Should keep the role of an official badge after a rename", () => {
+      handleBadgeCreated(
+        createBadgeCreatedEvent(
+          BigInt.fromI32(25),
+          "Core Team",
+          true,
+          BigInt.fromI32(1683094249),
+        ),
+      );
+      handleBadgeModified(
+        createBadgeModifiedEvent(
+          BigInt.fromI32(25),
+          "Society Core Team",
+          true,
+        ),
+      );
+      assert.fieldEquals("Badge", "25", "protocolRole", "CORE_TEAM");
+    });
+
+    test("Should use the Sepolia stand-in ids on Sepolia", () => {
+      dataSourceMock.setNetwork("sepolia");
+      handleBadgeCreated(
+        createBadgeCreatedEvent(
+          BigInt.fromI32(69),
+          "[Rehearsal] Governor",
+          false,
+          BigInt.fromI32(1683094249),
+        ),
+      );
+      handleBadgeCreated(
+        createBadgeCreatedEvent(
+          BigInt.fromI32(70),
+          "[Rehearsal] Core Team",
+          false,
+          BigInt.fromI32(1683094249),
+        ),
+      );
+      handleBadgeCreated(
+        createBadgeCreatedEvent(
+          BigInt.fromI32(13),
+          "Governor",
+          true,
+          BigInt.fromI32(1683094249),
+        ),
+      );
+      dataSourceMock.resetValues();
+
+      assert.fieldEquals("Badge", "69", "protocolRole", "GOVERNOR");
+      assert.fieldEquals("Badge", "70", "protocolRole", "CORE_TEAM");
+      // Mainnet's Governor id means nothing on Sepolia.
+      assert.fieldEquals("Badge", "13", "protocolRole", "NONE");
     });
 
     test("Should add and remove protocol roles on mint and burn", () => {

@@ -1,3 +1,4 @@
+import { dataSource } from "@graphprotocol/graph-ts";
 import { Badge, User } from "../generated/schema";
 
 const ROLE_NONE = "NONE";
@@ -7,27 +8,32 @@ const ROLE_CORE_TEAM = "CORE_TEAM";
 const ROLE_ADVISOR = "ADVISOR";
 const ROLE_MODERATOR = "MODERATOR";
 
-export function protocolRoleFromBadgeName(name: string): string {
-  if (name == "Governor") {
-    return ROLE_GOVERNOR;
+/**
+ * The official role badges, by badge id, per network. Ids, not names: any
+ * address can create a badge called "Governor", and only these official
+ * badges carry a protocol role. Sepolia uses the stand-ins created for the
+ * staging rehearsal ("[Rehearsal] Governor" and "[Rehearsal] Core Team"),
+ * the same ids the app uses for the governance page (GOVERNOR_BADGE_ID).
+ */
+export function protocolRoleForBadge(network: string, badgeId: string): string {
+  if (network == "mainnet") {
+    if (badgeId == "13") return ROLE_GOVERNOR;
+    if (badgeId == "24") return ROLE_ADVISOR;
+    if (badgeId == "25") return ROLE_CORE_TEAM;
+    if (badgeId == "26") return ROLE_CONTRIBUTOR;
+    if (badgeId == "28") return ROLE_MODERATOR;
+    return ROLE_NONE;
   }
-  if (name == "Contributor") {
-    return ROLE_CONTRIBUTOR;
-  }
-  if (name == "Core Team") {
-    return ROLE_CORE_TEAM;
-  }
-  if (name == "Advisor") {
-    return ROLE_ADVISOR;
-  }
-  if (name == "Moderator") {
-    return ROLE_MODERATOR;
+  if (network == "sepolia") {
+    if (badgeId == "69") return ROLE_GOVERNOR;
+    if (badgeId == "70") return ROLE_CORE_TEAM;
+    return ROLE_NONE;
   }
   return ROLE_NONE;
 }
 
 export function applyBadgeProtocolRole(badge: Badge): void {
-  badge.protocolRole = protocolRoleFromBadgeName(badge.name);
+  badge.protocolRole = protocolRoleForBadge(dataSource.network(), badge.id);
 }
 
 export function rebuildUserProtocolRoles(user: User): void {
