@@ -159,24 +159,32 @@ test("accepts Users protocol role filters", async () => {
 
 const address = (i) => `0x${i.toString(16).padStart(40, "0")}`;
 
-test("accepts the smart-account legacy filters the app sends", async () => {
+test("accepts Users id_in for batched lookups and rejects removed smart-account filters", async () => {
   const baseUrl = await makeGateway(async (_upstreamRequest, response) => {
     response.end(JSON.stringify({ data: { users: [], badges: [], communities: [] } }));
   });
   const page = { first: 5, skip: 0, orderDirection: "desc" };
-  const legacy = Array.from({ length: 35 }, (_, i) => address(i + 1));
+  const ids = Array.from({ length: 35 }, (_, i) => address(i + 1));
   const owners = [address(100), address(101)];
-  const bodies = [
-    graphBody("Users", {
+
+  // Users id_in is kept (used by fetchExistingUserIds and forum batched identity lookups).
+  const accepted = await request(baseUrl, {
+    headers: { "content-type": "application/json" },
+    body: graphBody("Users", {
       ...page,
       first: 1000,
       orderBy: "profile__createdAt",
-      where: { id_in: legacy, profile_not: null },
+      where: { id_in: ids, profile_not: null },
     }),
+  });
+  assert.equal(accepted.status, 200);
+
+  // Removed smart-account filters must be rejected.
+  const rejectedBodies = [
     graphBody("Users", {
       ...page,
       orderBy: "profile__createdAt",
-      where: { and: [{ profile_not: null }, { id_not_in: legacy }] },
+      where: { and: [{ profile_not: null }, { id_not_in: ids }] },
     }),
     graphBody("Badges", {
       ...page,
@@ -189,9 +197,9 @@ test("accepts the smart-account legacy filters the app sends", async () => {
       where: { and: [{ manager_: { id_in: owners } }] },
     }),
   ];
-  for (const body of bodies) {
+  for (const body of rejectedBodies) {
     const result = await request(baseUrl, { headers: { "content-type": "application/json" }, body });
-    assert.equal(result.status, 200, body.slice(0, 80));
+    assert.equal(result.status, 400, body.slice(0, 80));
   }
 });
 
