@@ -179,6 +179,24 @@ test("accepts Users id_in for batched lookups and rejects removed smart-account 
   });
   assert.equal(accepted.status, 200);
 
+  // Badges hookAddress_not is allowed for dynamic hooked-badge discovery (e.g. VIP tiers).
+  const hookedBadges = await request(baseUrl, {
+    headers: { "content-type": "application/json" },
+    body: graphBody("Badges", {
+      ...page,
+      first: 100,
+      orderBy: "id",
+      orderDirection: "asc",
+      where: {
+        and: [
+          { hookAddress_not: "0x" },
+          { hookAddress_not: "0x0000000000000000000000000000000000000000" },
+        ],
+      },
+    }),
+  });
+  assert.equal(hookedBadges.status, 200);
+
   // Removed smart-account filters must be rejected.
   const rejectedBodies = [
     graphBody("Users", {

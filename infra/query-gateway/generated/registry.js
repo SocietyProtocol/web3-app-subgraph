@@ -81,7 +81,7 @@ const PERSISTED_DOCUMENTS = Object.freeze({
       maxNumericValue: 10000000000,
       maxNodes: 512,
       maxObjectKeys: 32,
-      allowedKeys: Object.freeze(["and","or","creatorAddress_contains_nocase","managers_","holders_","profileUser_","name_contains_nocase","id","isProfile","isCommunity","isOfficial"]),
+      allowedKeys: Object.freeze(["and","or","creatorAddress_contains_nocase","managers_","holders_","profileUser_","name_contains_nocase","id","isProfile","isCommunity","isOfficial","hookAddress_not"]),
       variables: Object.freeze({
       "first": Object.freeze({
         type: "Int!",
@@ -113,7 +113,7 @@ const PERSISTED_DOCUMENTS = Object.freeze({
         type: "Badge_filter",
         required: false,
         kind: "filter",
-        allowedKeys: Object.freeze(["and","or","creatorAddress_contains_nocase","managers_","holders_","profileUser_","name_contains_nocase","id","isProfile","isCommunity","isOfficial"]),
+        allowedKeys: Object.freeze(["and","or","creatorAddress_contains_nocase","managers_","holders_","profileUser_","name_contains_nocase","id","isProfile","isCommunity","isOfficial","hookAddress_not"]),
       }),
       }),
     }),
