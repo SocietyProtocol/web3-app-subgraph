@@ -122,9 +122,24 @@ The first current-contracts-only mainnet manifest contains exactly these sources
 - `SocietyProtocolBadges`: `0x2313C0cDdc233c92d16c2cfE17DF5fDCcE556763`, from block `25099621`
 - `CommunityRegistry`: `0xEa008f15E1454C79D6AA7B95Dd3E1d39Ba32EB76`, from block `25102724`
 - `EasyAuction`: `0x0b7fFc1f4AD541A4Ed16b40D8c37f0929158D101`, from block `25099621`
+- `SocietyVipManager`: `0x884026e36e772d72beE641F6C0d78A875e867117`, from block `25099621`
 
-The current VIP proxy is disabled and excluded until its activation and first
-event block are proven. No legacy Badges or VIP source is included.
+No legacy Badges or VIP source is included.
+
+The mainnet VIP proxy runs the tier-based implementation
+(`0xA079Dbf5D09f3DcCBdE3f893860a88F0C6EBa9e6`): `TokensLocked(user, tierId, amount, unlockTime)`,
+`TierUpgraded` and `CommunityTierGranted(communityId, tierId, expiry, representative)`.
+The Sepolia proxies still run the amount-based implementation with the 3-arg
+`TokensLocked` and `CommunityTierGranted`. The manifest lists both generations on
+every network; handlers for events a deployment does not emit never fire.
+
+The VIP start block `25099621` is the earliest block already indexed by the mainnet
+manifest, so it adds no replay range. The proxy creation block was not read (the
+public RPC used for the check serves no archive state). At that check the proxy held
+no SPEC and no `TokensLocked` had been emitted in the latest 10,000 blocks, and tier
+grants only apply to communities, which exist from block `25102724`. Before the
+first mainnet deploy, confirm on Etherscan that the proxy has no `TokensLocked`
+or `TokensUnlocked` log before block `25099621`.
 
 Available networks:
 
@@ -162,11 +177,12 @@ This deploys to Graph Studio subgraph name `society-testnet`.
 ## Inspecting the generated mainnet manifest
 
 Run the build, then run this exact check from the repository root. It verifies the
-selected addresses and blocks and verifies that the disabled VIP source was omitted:
+selected addresses and blocks, including the tier-based VIP manager and its 4-arg
+events:
 
 ```bash
 yarn build:mainnet
-node -e 'const fs=require("fs"); const m=fs.readFileSync("subgraph.yaml","utf8"); const expected=["network: mainnet","name: SocietyProtocolBadges","address: \"0x2313C0cDdc233c92d16c2cfE17DF5fDCcE556763\"","startBlock: 25099621","name: CommunityRegistry","address: \"0xEa008f15E1454C79D6AA7B95Dd3E1d39Ba32EB76\"","startBlock: 25102724","name: EasyAuction","address: \"0x0b7fFc1f4AD541A4Ed16b40D8c37f0929158D101\"","startBlock: 25099621"]; for (const value of expected) if (!m.includes(value)) throw new Error(`Missing manifest value: ${value}`); if (m.includes("name: SocietyVipManager")) throw new Error("VIP source must be omitted"); console.log("mainnet manifest inspection passed");'
+node -e 'const fs=require("fs"); const m=fs.readFileSync("subgraph.yaml","utf8"); const expected=["network: mainnet","name: SocietyProtocolBadges","address: \"0x2313C0cDdc233c92d16c2cfE17DF5fDCcE556763\"","startBlock: 25099621","name: CommunityRegistry","address: \"0xEa008f15E1454C79D6AA7B95Dd3E1d39Ba32EB76\"","startBlock: 25102724","name: EasyAuction","address: \"0x0b7fFc1f4AD541A4Ed16b40D8c37f0929158D101\"","startBlock: 25099621","name: SocietyVipManager","address: \"0x884026e36e772d72beE641F6C0d78A875e867117\"","event: TokensLocked(indexed address,uint256,uint256,uint256)","event: TierUpgraded(indexed address,uint256,uint256,uint256)","event: CommunityTierGranted(indexed uint256,uint256,uint256,indexed address)"]; for (const value of expected) if (!m.includes(value)) throw new Error(`Missing manifest value: ${value}`); console.log("mainnet manifest inspection passed");'
 ```
 
 The manifest is generated and ignored locally; inspect it before every AWS
