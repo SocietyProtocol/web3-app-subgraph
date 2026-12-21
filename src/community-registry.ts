@@ -24,6 +24,24 @@ import {
  * CommunityBadgeCreated fires for any community-scoped badge created via
  * createCommunityBadge. Links the badge to its community.
  */
+/**
+ * Community badges are created by the registry contract calling the badges
+ * contract, so BadgeCreated names the registry as their creator. Credit the
+ * community's manager instead: the member who created the community or
+ * added the badge. Only a badge whose recorded creator is this registry is
+ * changed.
+ */
+function creditCommunityManager(
+  badge: Badge,
+  registry: string,
+  managerAddress: string,
+): void {
+  if (badge.creatorAddress != registry) return;
+  const manager = findOrCreateUser(managerAddress);
+  badge.creatorAddress = managerAddress;
+  badge.createdBy = manager.id;
+}
+
 export function handleCommunityBadgeCreated(
   event: CommunityBadgeCreated,
 ): void {
@@ -59,6 +77,14 @@ export function handleCommunityBadgeCreated(
       }
     }
     badge.community = communityId;
+    const owner = Community.load(communityId);
+    if (owner != null) {
+      creditCommunityManager(
+        badge,
+        event.address.toHexString(),
+        owner.managerAddress,
+      );
+    }
     badge.save();
   }
 }
@@ -172,6 +198,13 @@ export function handleCommunityCreated(event: CommunityCreated): void {
     managerBadgeLinked = true;
   }
 
+  creditCommunityManager(
+    managerBadge,
+    event.address.toHexString(),
+    creatorAddress,
+  );
+  managerBadge.save();
+
   // The manager badge is the community's initial metadata source. The
   // immutable Metadata entity may be processed after this chain event.
   community.metadata = managerBadge.metadata;
@@ -195,6 +228,11 @@ export function handleCommunityCreated(event: CommunityCreated): void {
       assistantBadgeLinked = true;
     }
     assistantBadge.community = communityId;
+    creditCommunityManager(
+      assistantBadge,
+      event.address.toHexString(),
+      creatorAddress,
+    );
     assistantBadge.save();
   }
 
@@ -208,6 +246,11 @@ export function handleCommunityCreated(event: CommunityCreated): void {
       memberBadgeLinked = true;
     }
     memberBadge.community = communityId;
+    creditCommunityManager(
+      memberBadge,
+      event.address.toHexString(),
+      creatorAddress,
+    );
     memberBadge.save();
   }
 
