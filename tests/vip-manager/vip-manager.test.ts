@@ -6,14 +6,18 @@ import {
   log,
   test,
 } from "matchstick-as/assembly/index";
-import { BigInt } from "@graphprotocol/graph-ts";
-import { Community } from "../../generated/schema";
+import { BigInt, Bytes } from "@graphprotocol/graph-ts";
+import { Community, LockTransaction } from "../../generated/schema";
 
 import {
   handleCommunityTierGranted,
+  handleCommunityTierGrantedWithRepresentative,
   handleCommunityTierRevoked,
+  handleTierTokensLocked,
+  handleTierUpgraded,
   handleTokensLocked,
   handleTokensUnlocked,
+  lockTransactionId,
 } from "../../src/vip-manager";
 import { generateActivityId } from "../../src/utils/community-membership";
 import {
@@ -27,10 +31,15 @@ import {
   bronzeBadgeId,
   silverBadgeId,
   goldBadgeId,
+  bronzeAmount,
+  silverAmount,
 } from "./constants";
 import {
   createCommunityTierGrantedEvent,
+  createCommunityTierGrantedWithRepresentativeEvent,
   createCommunityTierRevokedEvent,
+  createTierTokensLockedEvent,
+  createTierUpgradedEvent,
   createTokensLockedEvent,
   createTokensUnlockedEvent,
 } from "./utils";
@@ -67,7 +76,7 @@ describe("VipManager — handleTokensLocked", () => {
     );
     handleTokensLocked(event);
 
-    let txId = event.transaction.hash.toHex();
+    let txId = lockTransactionId(event);
 
     assert.entityCount("LockTransaction", 1);
     assert.fieldEquals("LockTransaction", txId, "type", "lock");
@@ -150,13 +159,13 @@ describe("VipManager — handleTokensLocked", () => {
     assert.entityCount("LockTransaction", 2);
     assert.fieldEquals(
       "LockTransaction",
-      event1.transaction.hash.toHex(),
+      lockTransactionId(event1),
       "amount",
       lockAmount1.toString(),
     );
     assert.fieldEquals(
       "LockTransaction",
-      event2.transaction.hash.toHex(),
+      lockTransactionId(event2),
       "amount",
       lockAmount2.toString(),
     );
@@ -187,7 +196,7 @@ describe("VipManager — handleTokensUnlocked", () => {
     );
     handleTokensUnlocked(unlockEvent);
 
-    let txId = unlockEvent.transaction.hash.toHex();
+    let txId = lockTransactionId(unlockEvent);
 
     assert.entityCount("LockTransaction", 2);
     assert.fieldEquals("LockTransaction", txId, "type", "claim");
@@ -243,7 +252,7 @@ describe("VipManager — handleTokensUnlocked", () => {
 
     assert.fieldEquals(
       "LockTransaction",
-      lockEvent2.transaction.hash.toHex(),
+      lockTransactionId(lockEvent2),
       "type",
       "lock",
     );
@@ -262,7 +271,7 @@ describe("VipManager — handleTokensUnlocked", () => {
     assert.entityCount("LockTransaction", 1);
     assert.fieldEquals(
       "LockTransaction",
-      unlockEvent.transaction.hash.toHex(),
+      lockTransactionId(unlockEvent),
       "type",
       "claim",
     );
@@ -610,5 +619,305 @@ describe("VipManager — CommunityTierRevokedActivity", () => {
     assert.entityCount("CommunityTierRevokedActivity", 0);
 
     log.success("No activity when community not found on tier revoke", []);
+  });
+});
+
+describe("VipManager (tier-based) — handleTierTokensLocked", () => {
+  afterEach(() => {
+    clearStore();
+  });
+
+  test("creates a lock LockTransaction with the tier id", () => {
+    let event = createTierTokensLockedEvent(
+      userAddress1,
+      bronzeBadgeId,
+      bronzeAmount,
+      unlockTime1,
+      lockTimestamp,
+    );
+    handleTierTokensLocked(event);
+
+    let txId = lockTransactionId(event);
+
+    assert.entityCount("LockTransaction", 1);
+    assert.fieldEquals("LockTransaction", txId, "type", "lock");
+    assert.fieldEquals("LockTransaction", txId, "tierId", "1");
+    assert.fieldEquals(
+      "LockTransaction",
+      txId,
+      "userAddress",
+      userAddress1.toLowerCase(),
+    );
+    assert.fieldEquals(
+      "LockTransaction",
+      txId,
+      "user",
+      userAddress1.toLowerCase(),
+    );
+    assert.fieldEquals(
+      "LockTransaction",
+      txId,
+      "amount",
+      bronzeAmount.toString(),
+    );
+    assert.fieldEquals(
+      "LockTransaction",
+      txId,
+      "lockDate",
+      lockTimestamp.toString(),
+    );
+    assert.fieldEquals(
+      "LockTransaction",
+      txId,
+      "unlockDate",
+      unlockTime1.toString(),
+    );
+    assert.entityCount("User", 1);
+  });
+
+  test("amount-based locks leave tierId unset", () => {
+    let event = createTokensLockedEvent(
+      userAddress1,
+      lockAmount1,
+      unlockTime1,
+      lockTimestamp,
+    );
+    handleTokensLocked(event);
+
+    const tx = LockTransaction.load(lockTransactionId(event));
+    assert.assertNotNull(tx);
+    assert.assertTrue(tx!.tierId === null);
+  });
+});
+
+describe("VipManager (tier-based) — handleTierUpgraded", () => {
+  afterEach(() => {
+    clearStore();
+  });
+
+  test("records an upgrade with the new tier and total amount", () => {
+    handleTierTokensLocked(
+      createTierTokensLockedEvent(
+        userAddress1,
+        bronzeBadgeId,
+        bronzeAmount,
+        unlockTime1,
+        lockTimestamp,
+      ),
+    );
+
+    let upgradeEvent = createTierUpgradedEvent(
+      userAddress1,
+      silverBadgeId,
+      silverAmount,
+      unlockTime1,
+      lockTimestamp + 100,
+    );
+    handleTierUpgraded(upgradeEvent);
+
+    let txId = lockTransactionId(upgradeEvent);
+
+    assert.entityCount("LockTransaction", 2);
+    assert.fieldEquals("LockTransaction", txId, "type", "upgrade");
+    assert.fieldEquals("LockTransaction", txId, "tierId", "2");
+    assert.fieldEquals(
+      "LockTransaction",
+      txId,
+      "amount",
+      silverAmount.toString(),
+    );
+    assert.fieldEquals(
+      "LockTransaction",
+      txId,
+      "lockDate",
+      (lockTimestamp + 100).toString(),
+    );
+    assert.fieldEquals(
+      "LockTransaction",
+      txId,
+      "unlockDate",
+      unlockTime1.toString(),
+    );
+  });
+
+  test("a claim after a tier lock is recorded without a tier", () => {
+    handleTierTokensLocked(
+      createTierTokensLockedEvent(
+        userAddress1,
+        bronzeBadgeId,
+        bronzeAmount,
+        unlockTime1,
+        lockTimestamp,
+      ),
+    );
+    let unlockEvent = createTokensUnlockedEvent(
+      userAddress1,
+      bronzeAmount,
+      lockTimestamp + 1,
+    );
+    handleTokensUnlocked(unlockEvent);
+
+    let txId = lockTransactionId(unlockEvent);
+    assert.fieldEquals("LockTransaction", txId, "type", "claim");
+    const tx = LockTransaction.load(txId);
+    assert.assertNotNull(tx);
+    assert.assertTrue(tx!.tierId === null);
+    assert.fieldEquals(
+      "LockTransaction",
+      txId,
+      "amount",
+      bronzeAmount.toString(),
+    );
+  });
+});
+
+describe("VipManager (tier-based) — handleCommunityTierGrantedWithRepresentative", () => {
+  afterEach(() => {
+    clearStore();
+  });
+
+  test("sets the community tier and records a granted activity", () => {
+    createAndSaveCommunity("42");
+    const expiry = BigInt.fromI32(1893456000);
+    let event = createCommunityTierGrantedWithRepresentativeEvent(
+      BigInt.fromI32(42),
+      goldBadgeId,
+      expiry,
+      userAddress2,
+      lockTimestamp,
+    );
+    handleCommunityTierGrantedWithRepresentative(event);
+
+    assert.fieldEquals("Community", "42", "tierId", "3");
+    assert.fieldEquals("Community", "42", "tierName", "gold");
+    assert.fieldEquals("Community", "42", "tierExpiresAt", expiry.toString());
+
+    const activityId = generateActivityId(
+      event.transaction.hash,
+      event.logIndex.toString(),
+      "tier-granted",
+    );
+    assert.entityCount("CommunityTierGrantedActivity", 1);
+    assert.fieldEquals("CommunityTierGrantedActivity", activityId, "tierId", "3");
+    assert.fieldEquals(
+      "CommunityTierGrantedActivity",
+      activityId,
+      "tierName",
+      "gold",
+    );
+    assert.fieldEquals(
+      "CommunityTierGrantedActivity",
+      activityId,
+      "community",
+      "42",
+    );
+  });
+
+  test("ignores grants for unknown communities", () => {
+    handleCommunityTierGrantedWithRepresentative(
+      createCommunityTierGrantedWithRepresentativeEvent(
+        BigInt.fromI32(999),
+        bronzeBadgeId,
+        BigInt.fromI32(1893456000),
+        userAddress2,
+        lockTimestamp,
+      ),
+    );
+
+    assert.entityCount("Community", 0);
+    assert.entityCount("CommunityTierGrantedActivity", 0);
+  });
+});
+
+// AssemblyScript has no closures, so the shared hash comes from a function.
+function sharedHash(): Bytes {
+  return Bytes.fromHexString(
+    "0x00000000000000000000000000000000000000000000000000000000000000aa",
+  );
+}
+
+describe("VipManager — several VIP events in one transaction", () => {
+  afterEach(() => {
+    clearStore();
+  });
+
+  test("unlock then lock in one transaction keeps both rows", () => {
+    let unlockEvent = createTokensUnlockedEvent(
+      userAddress1,
+      bronzeAmount,
+      lockTimestamp,
+    );
+    unlockEvent.transaction.hash = sharedHash();
+    unlockEvent.logIndex = BigInt.fromI32(0);
+    let lockEvent = createTierTokensLockedEvent(
+      userAddress1,
+      silverBadgeId,
+      silverAmount,
+      unlockTime1,
+      lockTimestamp,
+    );
+    lockEvent.transaction.hash = sharedHash();
+    lockEvent.logIndex = BigInt.fromI32(1);
+
+    handleTokensUnlocked(unlockEvent);
+    handleTierTokensLocked(lockEvent);
+
+    assert.entityCount("LockTransaction", 2);
+    assert.fieldEquals(
+      "LockTransaction",
+      lockTransactionId(unlockEvent),
+      "type",
+      "claim",
+    );
+    assert.fieldEquals(
+      "LockTransaction",
+      lockTransactionId(lockEvent),
+      "type",
+      "lock",
+    );
+  });
+
+  test("lock then upgradeTier in one transaction keeps both rows", () => {
+    let lockEvent = createTierTokensLockedEvent(
+      userAddress1,
+      bronzeBadgeId,
+      bronzeAmount,
+      unlockTime1,
+      lockTimestamp,
+    );
+    lockEvent.transaction.hash = sharedHash();
+    lockEvent.logIndex = BigInt.fromI32(3);
+    let upgradeEvent = createTierUpgradedEvent(
+      userAddress1,
+      goldBadgeId,
+      silverAmount,
+      unlockTime1,
+      lockTimestamp,
+    );
+    upgradeEvent.transaction.hash = sharedHash();
+    upgradeEvent.logIndex = BigInt.fromI32(4);
+
+    handleTierTokensLocked(lockEvent);
+    handleTierUpgraded(upgradeEvent);
+
+    assert.entityCount("LockTransaction", 2);
+    assert.fieldEquals(
+      "LockTransaction",
+      lockTransactionId(lockEvent),
+      "type",
+      "lock",
+    );
+    assert.fieldEquals(
+      "LockTransaction",
+      lockTransactionId(upgradeEvent),
+      "tierId",
+      "3",
+    );
+    assert.fieldEquals(
+      "LockTransaction",
+      lockTransactionId(upgradeEvent),
+      "type",
+      "upgrade",
+    );
   });
 });

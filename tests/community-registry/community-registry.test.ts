@@ -19,6 +19,7 @@ import {
   createCommunityCreatedEventWithContractDetails,
   createCommunityCreatedEventWithRevertedDetails,
   createCommunityDetailsUpdatedEvent,
+  COMMUNITY_REGISTRY_ADDRESS,
   DEFAULT_CREATOR_ADDRESS,
 } from "./community-registry-utils";
 
@@ -48,6 +49,15 @@ function createAndSaveBadge(
   badge.minters = [];
   badge.burners = [];
   badge.transferers = [];
+  badge.save();
+  return badge;
+}
+
+/** A badge as BadgeCreated leaves it when the registry created it. */
+function createRegistryBadge(id: string): Badge {
+  const badge = createAndSaveBadge(id, true);
+  badge.creatorAddress = COMMUNITY_REGISTRY_ADDRESS.toHexString();
+  badge.createdBy = COMMUNITY_REGISTRY_ADDRESS.toHexString();
   badge.save();
   return badge;
 }
@@ -160,6 +170,74 @@ describe("CommunityRegistry Mappings", () => {
         "badgeCount not double-counted when badge is already linked",
         [],
       );
+    });
+  });
+
+  describe("community badge creator", () => {
+    test("Should credit the community's creator, not the registry, with its three badges", () => {
+      createRegistryBadge("126");
+      createRegistryBadge("127");
+      createRegistryBadge("128");
+      const creator = Address.fromString(DEFAULT_CREATOR_ADDRESS).toHexString();
+
+      handleCommunityCreated(
+        createCommunityCreatedEvent(
+          BigInt.fromI32(126),
+          Address.fromString(DEFAULT_CREATOR_ADDRESS),
+          BigInt.fromI32(127),
+          BigInt.fromI32(128),
+        ),
+      );
+
+      for (let i = 126; i <= 128; i++) {
+        assert.fieldEquals("Badge", i.toString(), "creatorAddress", creator);
+        assert.fieldEquals("Badge", i.toString(), "createdBy", creator);
+      }
+      assert.entityCount("User", 1);
+    });
+
+    test("Should credit the community's manager with a badge added later", () => {
+      createRegistryBadge("30");
+      createRegistryBadge("31");
+      createRegistryBadge("32");
+      handleCommunityCreated(
+        createCommunityCreatedEvent(
+          BigInt.fromI32(30),
+          Address.fromString(DEFAULT_CREATOR_ADDRESS),
+          BigInt.fromI32(31),
+          BigInt.fromI32(32),
+        ),
+      );
+      createRegistryBadge("33");
+
+      handleCommunityBadgeCreated(
+        createCommunityBadgeCreatedEvent(BigInt.fromI32(30), BigInt.fromI32(33)),
+      );
+
+      const manager = Address.fromString(DEFAULT_CREATOR_ADDRESS).toHexString();
+      assert.fieldEquals("Badge", "33", "creatorAddress", manager);
+      assert.fieldEquals("Badge", "33", "createdBy", manager);
+    });
+
+    test("Should leave a badge created by someone else as it is", () => {
+      const someone = "0x00000000000000000000000000000000000000aa";
+      const badge = createAndSaveBadge("40", true);
+      badge.creatorAddress = someone;
+      badge.createdBy = someone;
+      badge.save();
+      createRegistryBadge("41");
+      createRegistryBadge("42");
+
+      handleCommunityCreated(
+        createCommunityCreatedEvent(
+          BigInt.fromI32(40),
+          Address.fromString(DEFAULT_CREATOR_ADDRESS),
+          BigInt.fromI32(41),
+          BigInt.fromI32(42),
+        ),
+      );
+
+      assert.fieldEquals("Badge", "40", "creatorAddress", someone);
     });
   });
 

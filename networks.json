@@ -11,7 +11,8 @@
       "startBlock": 25099621
     },
     "vipManager": {
-      "enabled": false
+      "address": "0x884026e36e772d72beE641F6C0d78A875e867117",
+      "startBlock": 25099621
     },
     "CommunityRegistry": {
       "address": "0xEa008f15E1454C79D6AA7B95Dd3E1d39Ba32EB76",

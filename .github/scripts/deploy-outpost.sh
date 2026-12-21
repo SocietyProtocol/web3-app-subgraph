@@ -21,19 +21,27 @@ trap 'rm -rf "$WORKDIR"' EXIT
 tar --exclude-vcs -C "$CONTEXT" -czf "$WORKDIR/src.tgz" .
 aws s3 cp "$WORKDIR/src.tgz" "s3://${BUCKET}/${PREFIX}.tgz" --region "$REGION"
 
+SRC="/tmp/society-src-${SERVICE}"
 cat > "$WORKDIR/remote.sh" <<EOF
 set -eu
-rm -rf /tmp/society-src
-mkdir -p /tmp/society-src
-aws s3 cp "s3://${BUCKET}/${PREFIX}.tgz" /tmp/society-src.tgz
-tar -xzf /tmp/society-src.tgz -C /tmp/society-src
+exec 9>/tmp/society-deploy.lock
+echo "waiting for the deploy lock"
+flock 9
+rm -rf "${SRC}"
+mkdir -p "${SRC}"
+aws s3 cp "s3://${BUCKET}/${PREFIX}.tgz" "${SRC}.tgz"
+tar -xzf "${SRC}.tgz" -C "${SRC}"
 if [ -n "${ENVFILE}" ]; then
-  cp "${ENVFILE}" /tmp/society-src/.env.production
+  cp "${ENVFILE}" "${SRC}/.env.production"
 fi
-docker build --network=host ${BUILD_ARGS} -t "${IMAGE}" /tmp/society-src
-rm -rf /tmp/society-src /tmp/society-src.tgz
+docker build --network=host ${BUILD_ARGS} -t "${IMAGE}" "${SRC}"
+rm -rf "${SRC}" "${SRC}.tgz"
 cd /opt/society
 docker compose -f apps.yml up -d --no-deps --force-recreate ${SERVICE}
+# Reclaim untagged (<none>) images from prior deploys and cap BuildKit cache
+# without touching tagged rollback images (-good/-prev) or running containers.
+docker image prune -f || true
+docker builder prune -f --keep-storage=10GB || true
 echo DEPLOY_OK ${SERVICE}
 EOF
 aws s3 cp "$WORKDIR/remote.sh" "s3://${BUCKET}/${PREFIX}.sh" --region "$REGION"

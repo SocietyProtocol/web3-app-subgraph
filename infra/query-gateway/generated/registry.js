@@ -49,8 +49,8 @@ const PERSISTED_DOCUMENTS = Object.freeze({
     }),
   }),
   "Badge": Object.freeze({
-    sha256: "b50710bd74ee4fc2da5754e40f70013ef591bddb7fcebf0fda711a4f2c482392",
-    query: "query Badge($id: ID!) {\n  badge(id: $id) {\n    id\n    name\n    description\n    isOfficial\n    isCommunity\n    uri\n    hookAddress\n    imageUrl\n    metadata {\n      description\n      imageUrl\n    }\n    creatorAddress\n    createdAt\n    holdersCount\n    profileUser {\n      name\n      metadata {\n        name\n      }\n    }\n    community {\n      id\n      name\n    }\n    holders {\n      id\n      name\n      bio\n      imageUrl\n      metadata {\n        name\n        bio\n        imageUrl\n      }\n    }\n    managers {\n      id\n      name\n      bio\n      imageUrl\n      metadata {\n        name\n        bio\n        imageUrl\n      }\n    }\n    minters {\n      id\n      name\n      profileUser {\n        name\n        metadata {\n          name\n        }\n      }\n      holders {\n        id\n      }\n    }\n    burners {\n      id\n      name\n      profileUser {\n        name\n        metadata {\n          name\n        }\n      }\n      holders {\n        id\n      }\n    }\n    transferers {\n      id\n      name\n      profileUser {\n        name\n        metadata {\n          name\n        }\n      }\n      holders {\n        id\n      }\n    }\n  }\n}",
+    sha256: "89acff970cfe470316e43d07bce05e8c8d1a671f9e47795b46f7d91ee5fe538f",
+    query: "query Badge($id: ID!) {\n  badge(id: $id) {\n    id\n    name\n    description\n    isOfficial\n    isCommunity\n    uri\n    hookAddress\n    imageUrl\n    metadata {\n      description\n      imageUrl\n    }\n    creatorAddress\n    createdBy {\n      id\n      name\n      bio\n      imageUrl\n      metadata {\n        name\n        bio\n        imageUrl\n      }\n    }\n    createdAt\n    holdersCount\n    profileUser {\n      name\n      metadata {\n        name\n      }\n    }\n    community {\n      id\n      name\n    }\n    holders(first: 1000) {\n      id\n      name\n      bio\n      imageUrl\n      metadata {\n        name\n        bio\n        imageUrl\n      }\n    }\n    managers(first: 1000) {\n      id\n      name\n      bio\n      imageUrl\n      metadata {\n        name\n        bio\n        imageUrl\n      }\n    }\n    minters {\n      id\n      name\n      profileUser {\n        name\n        metadata {\n          name\n        }\n      }\n      holders(first: 1000) {\n        id\n      }\n    }\n    burners {\n      id\n      name\n      profileUser {\n        name\n        metadata {\n          name\n        }\n      }\n      holders(first: 1000) {\n        id\n      }\n    }\n    transferers {\n      id\n      name\n      profileUser {\n        name\n        metadata {\n          name\n        }\n      }\n      holders(first: 1000) {\n        id\n      }\n    }\n  }\n}",
     variablePolicy: Object.freeze({
       maxPayloadBytes: 4096,
       maxDepth: 4,
@@ -81,7 +81,7 @@ const PERSISTED_DOCUMENTS = Object.freeze({
       maxNumericValue: 10000000000,
       maxNodes: 512,
       maxObjectKeys: 32,
-      allowedKeys: Object.freeze(["and","or","creatorAddress_contains_nocase","managers_","holders_","profileUser_","name_contains_nocase","id","isProfile","isCommunity","isOfficial"]),
+      allowedKeys: Object.freeze(["and","or","creatorAddress_contains_nocase","managers_","holders_","profileUser_","name_contains_nocase","id","isProfile","isCommunity","isOfficial","hookAddress_not"]),
       variables: Object.freeze({
       "first": Object.freeze({
         type: "Int!",
@@ -113,7 +113,7 @@ const PERSISTED_DOCUMENTS = Object.freeze({
         type: "Badge_filter",
         required: false,
         kind: "filter",
-        allowedKeys: Object.freeze(["and","or","creatorAddress_contains_nocase","managers_","holders_","profileUser_","name_contains_nocase","id","isProfile","isCommunity","isOfficial"]),
+        allowedKeys: Object.freeze(["and","or","creatorAddress_contains_nocase","managers_","holders_","profileUser_","name_contains_nocase","id","isProfile","isCommunity","isOfficial","hookAddress_not"]),
       }),
       }),
     }),
@@ -229,13 +229,13 @@ const PERSISTED_DOCUMENTS = Object.freeze({
     query: "query CommunityMembers($first: Int, $skip: Int, $where: CommunityMembership_filter, $orderBy: CommunityMembership_orderBy, $orderDirection: OrderDirection) {\n  communityMemberships(\n    first: $first\n    skip: $skip\n    orderBy: $orderBy\n    orderDirection: $orderDirection\n    where: $where\n  ) {\n    id\n    joinActivity {\n      id\n      timestamp\n    }\n    user {\n      id\n      name\n      bio\n      imageUrl\n      metadata {\n        name\n        bio\n        imageUrl\n      }\n    }\n  }\n}",
     variablePolicy: Object.freeze({
       maxPayloadBytes: 24576,
-      maxDepth: 6,
-      maxArrayLength: 32,
+      maxDepth: 5,
+      maxArrayLength: 100,
       maxStringBytes: 256,
       maxNumericValue: 10000000000,
       maxNodes: 384,
       maxObjectKeys: 32,
-      allowedKeys: Object.freeze(["community_","user_","and","or","name_contains_nocase","id","profile_not"]),
+      allowedKeys: Object.freeze(["community_","user_","or","name_contains_nocase","id","id_in"]),
       variables: Object.freeze({
       "first": Object.freeze({
         type: "Int",
@@ -255,7 +255,7 @@ const PERSISTED_DOCUMENTS = Object.freeze({
         type: "CommunityMembership_filter",
         required: false,
         kind: "filter",
-        allowedKeys: Object.freeze(["community_","user_","and","or","name_contains_nocase","id","profile_not"]),
+        allowedKeys: Object.freeze(["community_","user_","or","name_contains_nocase","id","id_in"]),
       }),
       "orderBy": Object.freeze({
         type: "CommunityMembership_orderBy",
@@ -368,12 +368,12 @@ const PERSISTED_DOCUMENTS = Object.freeze({
     variablePolicy: Object.freeze({
       maxPayloadBytes: 32768,
       maxDepth: 6,
-      maxArrayLength: 32,
+      maxArrayLength: 64,
       maxStringBytes: 256,
       maxNumericValue: 10000000000,
       maxNodes: 512,
       maxObjectKeys: 32,
-      allowedKeys: Object.freeze(["and","or","name_contains_nocase","id","profile_not","metadata_","protocolRoles_contains","protocolRoleCount"]),
+      allowedKeys: Object.freeze(["and","or","name_contains_nocase","id","id_in","profile_not","metadata_","communities_contains","protocolRoles_contains","protocolRoleCount"]),
       variables: Object.freeze({
       "first": Object.freeze({
         type: "Int!",
@@ -405,7 +405,7 @@ const PERSISTED_DOCUMENTS = Object.freeze({
         type: "User_filter",
         required: false,
         kind: "filter",
-        allowedKeys: Object.freeze(["and","or","name_contains_nocase","id","profile_not","metadata_","protocolRoles_contains","protocolRoleCount"]),
+        allowedKeys: Object.freeze(["and","or","name_contains_nocase","id","id_in","profile_not","metadata_","communities_contains","protocolRoles_contains","protocolRoleCount"]),
       }),
       }),
     }),
