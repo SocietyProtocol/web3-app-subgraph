@@ -111,13 +111,24 @@ dataSources:
       abis:
         - name: SocietyVipManager
           file: ./abis/SocietyVipManager.json
+      # Both VipManager generations are listed on every network. The amount-based
+      # implementation (Sepolia) emits the 3-arg TokensLocked and CommunityTierGranted;
+      # the tier-based one (mainnet) emits the 4-arg versions and TierUpgraded. A
+      # handler whose event a deployment never emits simply never fires, and a proxy
+      # upgraded in place keeps indexing without a manifest change.
       eventHandlers:
         - event: TokensLocked(indexed address,uint256,uint256)
           handler: handleTokensLocked
+        - event: TokensLocked(indexed address,uint256,uint256,uint256)
+          handler: handleTierTokensLocked
+        - event: TierUpgraded(indexed address,uint256,uint256,uint256)
+          handler: handleTierUpgraded
         - event: TokensUnlocked(indexed address,uint256)
           handler: handleTokensUnlocked
         - event: CommunityTierGranted(indexed uint256,uint256,uint256)
           handler: handleCommunityTierGranted
+        - event: CommunityTierGranted(indexed uint256,uint256,uint256,indexed address)
+          handler: handleCommunityTierGrantedWithRepresentative
         - event: CommunityTierRevoked(indexed uint256)
           handler: handleCommunityTierRevoked
       file: ./src/vip-manager.ts

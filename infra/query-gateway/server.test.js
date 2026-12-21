@@ -157,6 +157,254 @@ test("accepts Users protocol role filters", async () => {
   });
 });
 
+const address = (i) => `0x${i.toString(16).padStart(40, "0")}`;
+
+test("accepts Users id_in for batched lookups and rejects removed smart-account filters", async () => {
+  const baseUrl = await makeGateway(async (_upstreamRequest, response) => {
+    response.end(JSON.stringify({ data: { users: [], badges: [], communities: [] } }));
+  });
+  const page = { first: 5, skip: 0, orderDirection: "desc" };
+  const ids = Array.from({ length: 35 }, (_, i) => address(i + 1));
+  const owners = [address(100), address(101)];
+
+  // Users id_in is kept (used by fetchExistingUserIds and forum batched identity lookups).
+  const accepted = await request(baseUrl, {
+    headers: { "content-type": "application/json" },
+    body: graphBody("Users", {
+      ...page,
+      first: 1000,
+      orderBy: "profile__createdAt",
+      where: { id_in: ids, profile_not: null },
+    }),
+  });
+  assert.equal(accepted.status, 200);
+
+  // Badges hookAddress_not is allowed for dynamic hooked-badge discovery (e.g. VIP tiers).
+  const hookedBadges = await request(baseUrl, {
+    headers: { "content-type": "application/json" },
+    body: graphBody("Badges", {
+      ...page,
+      first: 100,
+      orderBy: "id",
+      orderDirection: "asc",
+      where: {
+        and: [
+          { hookAddress_not: "0x" },
+          { hookAddress_not: "0x0000000000000000000000000000000000000000" },
+        ],
+      },
+    }),
+  });
+  assert.equal(hookedBadges.status, 200);
+
+  // Removed smart-account filters must be rejected.
+  const rejectedBodies = [
+    graphBody("Users", {
+      ...page,
+      orderBy: "profile__createdAt",
+      where: { and: [{ profile_not: null }, { id_not_in: ids }] },
+    }),
+    graphBody("Badges", {
+      ...page,
+      orderBy: "createdAt",
+      where: { and: [{ managers_: { id_in: owners } }] },
+    }),
+    graphBody("Communities", {
+      ...page,
+      orderBy: "createdAt",
+      where: { and: [{ manager_: { id_in: owners } }] },
+    }),
+  ];
+  for (const body of rejectedBodies) {
+    const result = await request(baseUrl, { headers: { "content-type": "application/json" }, body });
+    assert.equal(result.status, 400, body.slice(0, 80));
+  }
+});
+
+// The client's community Members tab: fetchCommunityMembers builds
+// { community_: { id } } and, when searching, a user_ filter on User's own
+// fields only (graph-node runs one level of child filter, so no metadata_
+// under user_): the name, the address, and the ids of the members whose
+// profile name matched, looked up first with a Users query.
+function communityMembersSearchWhere(communityId, searchText, nameMatchedIds = []) {
+  const or = [{ name_contains_nocase: searchText }, { id: searchText.toLowerCase() }];
+  if (nameMatchedIds.length > 0) or.push({ id_in: nameMatchedIds });
+  return { community_: { id: communityId }, user_: { or } };
+}
+
+// The Users lookup behind that search: the community's members whose
+// profile Metadata name matches (metadata_ is one child-filter level here).
+function memberNameLookupVariables(communityId, searchText) {
+  return {
+    first: 100,
+    skip: 0,
+    orderBy: "profile__createdAt",
+    orderDirection: "asc",
+    where: { communities_contains: [communityId], metadata_: { name_contains_nocase: searchText } },
+  };
+}
+
+test("accepts the CommunityMembers filters the Members tab sends", async () => {
+  const forwarded = [];
+  const baseUrl = await makeGateway(async (upstreamRequest, response) => {
+    let raw = "";
+    for await (const chunk of upstreamRequest) raw += chunk;
+    forwarded.push(JSON.parse(raw).variables);
+    response.end(JSON.stringify({ data: { communityMemberships: [] } }));
+  });
+  const sorts = [
+    { orderBy: "joinActivity__timestamp", orderDirection: "desc" },
+    { orderBy: "joinActivity__timestamp", orderDirection: "asc" },
+    { orderBy: "user__name", orderDirection: "asc" },
+  ];
+  const variableSets = [];
+  for (const sort of sorts) {
+    // Paged list without a search term.
+    variableSets.push({ first: 10, skip: 20, ...sort, where: { community_: { id: "116" } } });
+    // Search: infinite query fetches one extra row per page.
+    variableSets.push({ first: 11, skip: 10, ...sort, where: communityMembersSearchWhere("116", "alice b") });
+    // Search with the most profile-name matches the client passes back.
+    const matched = Array.from({ length: 100 }, (_, i) => address(i + 1));
+    variableSets.push({ first: 11, skip: 0, ...sort, where: communityMembersSearchWhere("116", "alice", matched) });
+  }
+  variableSets.push({
+    first: 11,
+    skip: 0,
+    ...sorts[0],
+    where: communityMembersSearchWhere("18", address(42)),
+  });
+  for (const variables of variableSets) {
+    const result = await request(baseUrl, {
+      headers: { "content-type": "application/json" },
+      body: graphBody("CommunityMembers", variables),
+    });
+    assert.equal(result.status, 200, JSON.stringify(variables.where));
+  }
+  assert.deepEqual(forwarded, variableSets);
+});
+
+test("accepts the Users profile-name lookup of the member search", async () => {
+  const forwarded = [];
+  const baseUrl = await makeGateway(async (upstreamRequest, response) => {
+    let raw = "";
+    for await (const chunk of upstreamRequest) raw += chunk;
+    forwarded.push(JSON.parse(raw).variables);
+    response.end(JSON.stringify({ data: { users: [] } }));
+  });
+  const variables = memberNameLookupVariables("116", "alice b");
+  const result = await request(baseUrl, {
+    headers: { "content-type": "application/json" },
+    body: graphBody("Users", variables),
+  });
+  assert.equal(result.status, 200);
+  assert.deepEqual(forwarded, [variables]);
+});
+
+/** The fields of the badge in the persisted Badge document, by name. */
+function badgeFields() {
+  const { parse, Kind } = require("graphql");
+  const operation = parse(query("Badge")).definitions[0];
+  const badge = operation.selectionSet.selections.find((field) => field.name.value === "badge");
+  return new Map(
+    badge.selectionSet.selections
+      .filter((field) => field.kind === Kind.FIELD)
+      .map((field) => [field.name.value, field]),
+  );
+}
+
+function firstArgument(field) {
+  const argument = field.arguments.find((entry) => entry.name.value === "first");
+  return argument && argument.value.value;
+}
+
+test("the Badge document brings the badge's creator, so the page needs no User request", () => {
+  const createdBy = badgeFields().get("createdBy");
+  assert.ok(createdBy, "Badge selects createdBy");
+  assert.deepEqual(
+    createdBy.selectionSet.selections.map((field) => field.name.value),
+    ["id", "name", "bio", "imageUrl", "metadata"],
+  );
+  // A profile's name, bio and image live on its Metadata entity (the User's
+  // own fields are null), so the creator needs them from there too.
+  const metadata = createdBy.selectionSet.selections.find((field) => field.name.value === "metadata");
+  assert.deepEqual(
+    metadata.selectionSet.selections.map((field) => field.name.value),
+    ["name", "bio", "imageUrl"],
+  );
+});
+
+test("the Badge document lists up to 1000 holders and managers, not graph-node's default 100", () => {
+  const fields = badgeFields();
+  assert.equal(firstArgument(fields.get("holders")), "1000");
+  assert.equal(firstArgument(fields.get("managers")), "1000");
+  // The permission checks read the holders of the minter, burner and
+  // transferer badges: past 100 a holder would lose a right they have.
+  for (const role of ["minters", "burners", "transferers"]) {
+    const holders = fields.get(role).selectionSet.selections.find((field) => field.name.value === "holders");
+    assert.equal(firstArgument(holders), "1000", `${role}.holders`);
+  }
+});
+
+test("accepts the new Badge document and refuses the one before createdBy", async () => {
+  const forwarded = [];
+  const baseUrl = await makeGateway(async (upstreamRequest, response) => {
+    let raw = "";
+    for await (const chunk of upstreamRequest) raw += chunk;
+    forwarded.push(JSON.parse(raw));
+    response.end(JSON.stringify({ data: { badge: null } }));
+  });
+  const accepted = await request(baseUrl, {
+    headers: { "content-type": "application/json" },
+    body: graphBody("Badge", { id: "91" }),
+  });
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(forwarded, [{ query: query("Badge"), operationName: "Badge", variables: { id: "91" } }]);
+
+  // The client and the registry ship together: a client still on the old
+  // document is refused, not answered with a partial badge.
+  const previous = query("Badge")
+    .replace(/\n {4}createdBy \{\n(?: {6}.*\n)+ {4}\}/, "")
+    .replaceAll("(first: 1000)", "");
+  assert.doesNotMatch(previous, /createdBy/);
+  assert.doesNotMatch(previous, /first: 1000/);
+  const refused = await request(baseUrl, {
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ query: previous, variables: { id: "91" } }),
+  });
+  assert.equal(refused.status, 400);
+  assert.match(await refused.text(), /approved persisted query/);
+  assert.equal(forwarded.length, 1);
+});
+
+test("still rejects CommunityMembers filters beyond the search shape", async () => {
+  const baseUrl = await makeGateway((_request, response) =>
+    response.end(JSON.stringify({ data: { communityMemberships: [] } })),
+  );
+  const base = { first: 11, skip: 0, orderBy: "joinActivity__timestamp", orderDirection: "desc" };
+  // The filter graph-node refuses: a child filter (metadata_) inside user_.
+  const nestedMetadata = communityMembersSearchWhere("116", "alice");
+  nestedMetadata.user_.or.push({ metadata_: { name_contains_nocase: "alice" } });
+  // The previous client shape, wrapped in and.
+  const wrappedInAnd = communityMembersSearchWhere("116", "alice");
+  wrappedInAnd.user_ = { and: [wrappedInAnd.user_] };
+  const tooDeep = communityMembersSearchWhere("116", "alice", [address(1)]);
+  tooDeep.user_.or[2] = { or: [tooDeep.user_.or[2]] };
+  const tooManyIds = communityMembersSearchWhere(
+    "116",
+    "alice",
+    Array.from({ length: 101 }, (_, i) => address(i + 1)),
+  );
+  const profileFilter = communityMembersSearchWhere("116", "alice");
+  profileFilter.user_.or.push({ profile_not: null });
+  for (const where of [nestedMetadata, wrappedInAnd, tooDeep, tooManyIds, profileFilter]) {
+    const result = await request(baseUrl, {
+      headers: { "content-type": "application/json" },
+      body: graphBody("CommunityMembers", { ...base, where }),
+    });
+    assert.equal(result.status, 400, JSON.stringify(where));
+  }
+});
+
 test("strips data-URI photos from upstream GraphQL data", async () => {
   const { stripDataUriImages } = require("./server");
   const stripped = stripDataUriImages({
@@ -493,6 +741,32 @@ test("validates tokens, production upstream policy, and canonicalization", () =>
 
   assert.equal(getOperationName(query("Users").replaceAll("\n", " ")), "Users");
   assert.throws(() => getOperationName(query("Users").replace("    name\n", "    bio\n")), /approved persisted query/);
+});
+
+test("accepts the staging graph-node URL and rejects an unknown host", () => {
+  const base = {
+    GRAPH_NODE_SUBGRAPH_URL: "http://graph-node.railway.internal:8000/subgraphs/name/society-mainnet",
+    GRAPH_QUERY_GATEWAY_TOKEN: TEST_TOKEN,
+    PORT: "8080",
+    NODE_ENV: "production",
+  };
+  const staging = readConfig({
+    ...base,
+    GRAPH_NODE_SUBGRAPH_URL:
+      "http://graph-node-staging.railway.internal:8000/subgraphs/name/society-sepolia",
+  });
+  assert.equal(
+    staging.upstreamUrl.href,
+    "http://graph-node-staging.railway.internal:8000/subgraphs/name/society-sepolia",
+  );
+  assert.throws(
+    () =>
+      readConfig({
+        ...base,
+        GRAPH_NODE_SUBGRAPH_URL: "http://unknown.example:8000/subgraphs/name/society-sepolia",
+      }),
+    /private graph-node query URL/,
+  );
 });
 
 test("gracefully shuts down and stops accepting new requests", async () => {
