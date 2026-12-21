@@ -454,7 +454,7 @@ async function forwardQuery(payload, config, state, request, response) {
   response.once("close", onResponseClose);
 
   try {
-    if (request.aborted || response.destroyed) onClientAbort();
+    if (clientGone(request, response)) onClientAbort();
     const upstreamResponse = await fetch(config.upstreamUrl, {
       method: "POST",
       redirect: "error",
@@ -540,9 +540,30 @@ function logFailure(config, state, fields) {
  * Takes an upstream slot. Over the cap the request waits in a bounded FIFO
  * queue for up to `queueWaitMs`; a full queue or a wait that runs out is
  * answered 503 with Retry-After. A client that disconnects while queued
- * leaves the queue.
+ * leaves the queue. A request is refused before it queues when shutdown has
+ * begun or the client has already gone.
  */
-function acquireUpstreamSlot(config, state, response) {
+function clientGone(request, response) {
+  return Boolean(
+    request.aborted ||
+      response.destroyed ||
+      response.closed ||
+      !response.socket ||
+      response.socket.destroyed,
+  );
+}
+
+function shuttingDownError() {
+  return new GatewayError(503, "Query gateway is shutting down");
+}
+
+function acquireUpstreamSlot(config, state, request, response) {
+  // Shutdown can begin while the body is still being read; such a request
+  // must not join a queue that shutdown has already drained or go upstream.
+  if (state.shuttingDown) return Promise.reject(shuttingDownError());
+  // The client may have gone while the body was read. Its "close" event has
+  // then already fired, so a queue listener would never see it.
+  if (clientGone(request, response)) return Promise.reject(new GatewayError(499, "Client disconnected"));
   if (state.inFlight < config.maxInFlightUpstream && state.waiters.length === 0) {
     state.inFlight += 1;
     return Promise.resolve();
@@ -635,7 +656,7 @@ async function handleRequest(request, response, config, state) {
 
     const queuedAt = Date.now();
     try {
-      await acquireUpstreamSlot(config, state, response);
+      await acquireUpstreamSlot(config, state, request, response);
     } catch (error) {
       waitedMs = Date.now() - queuedAt;
       throw error;
@@ -717,7 +738,7 @@ function shutdownGatewayServer(server, timeoutMs = SHUTDOWN_TIMEOUT_MS) {
   if (state.shutdownPromise) return state.shutdownPromise;
   state.shuttingDown = true;
   for (const waiter of [...state.waiters]) {
-    waiter.fail(new GatewayError(503, "Query gateway is shutting down"));
+    waiter.fail(shuttingDownError());
   }
   state.shutdownPromise = new Promise((resolve) => {
     let finished = false;

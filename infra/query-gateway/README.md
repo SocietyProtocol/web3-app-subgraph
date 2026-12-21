@@ -72,9 +72,21 @@ FIFO queue of at most `GRAPH_QUERY_GATEWAY_MAX_QUEUED` (default 128) requests fo
 up to `GRAPH_QUERY_GATEWAY_QUEUE_WAIT_MS` (default 3000) milliseconds. When the
 queue is full or the wait runs out, the gateway answers `503` with
 `Retry-After: 1`. A client that disconnects while queued leaves the queue, and
-queued requests are answered `503` on shutdown. A page that fires a few dozen
-queries together, such as the accounts list, is served from the queue instead of
-being refused.
+queued requests are answered `503` on shutdown. A request whose body finishes
+after shutdown began, or whose client is already gone, is refused before it
+queues and never reaches graph-node. A page that fires a few dozen queries
+together, such as the accounts list, is served from the queue instead of being
+refused.
+
+graph-node's own database pool (`pool_size = 10` in
+`infra/graph-node/graph-node.toml.template`) is smaller than the default
+in-flight cap, so under full load up to 22 forwarded queries wait inside
+graph-node rather than in the gateway queue, and that wait counts against the
+gateway's 8 s upstream timeout. Graph queries are short, so this is fine for
+page-sized bursts. If busy `503`s or upstream timeouts show up under multi-user
+load, the ceiling is the graph-node pool and Postgres connection budget, not
+this cap; raise those together rather than only raising
+`GRAPH_QUERY_GATEWAY_MAX_IN_FLIGHT`.
 
 Every refused or failed GraphQL request is logged on one line with the operation
 name (or `-` before the document is accepted), the status, the public reason, the
