@@ -155,7 +155,56 @@ run_configuration_shape_test() {
   [[ "$config_contents" == *'indexers = ["default"]'* ]]
 }
 
+run_migration_recovery_retry_test() {
+  local events_file="$tmp_dir/retry.events"
+  local config_path_file="$tmp_dir/retry.config-path"
+  local count_file="$tmp_dir/retry.count"
+  : > "$events_file"
+  : > "$config_path_file"
+  printf '0' > "$count_file"
+  chmod 0755 "$tmp_dir/bin/graphman"
+  cat > "$tmp_dir/bin/graphman" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+count="$(<"$COUNT_FILE")"
+count=$((count + 1))
+printf '%s' "$count" > "$COUNT_FILE"
+printf 'graphman-%s\n' "$count" >> "$EVENTS_FILE"
+printf '%s' "$2" > "$CONFIG_PATH_FILE"
+[[ "${DATABASE_URL+x}" != x ]]
+if (( count == 1 )); then
+  printf '%s\n' 'ERRO Connection checkout, error: the database system is starting up' >&2
+  exit 101
+fi
+exit 0
+STUB
+  chmod 0555 "$tmp_dir/bin/graphman"
+  start_listener 15434
+  (
+    export PATH="$tmp_dir/bin:$PATH"
+    export EVENTS_FILE="$events_file"
+    export CONFIG_PATH_FILE="$config_path_file"
+    export COUNT_FILE="$count_file"
+    export DATABASE_URL='postgres://test/db'
+    export GRAPH_NODE_CONFIG_TEMPLATE="$script_dir/graph-node.toml.template"
+    export postgres_host=127.0.0.1
+    export postgres_port=15434
+    export POSTGRES_READY_TIMEOUT_SECONDS=10
+    exec() {
+      printf 'start\n' >> "$EVENTS_FILE"
+      return 0
+    }
+    source "$script_dir/railway-entrypoint.sh"
+  )
+  kill "$listener_pid" 2>/dev/null || true
+  wait "$listener_pid" 2>/dev/null || true
+  listener_pid=""
+  [[ "$(<"$events_file")" == $'graphman-1\ngraphman-2\nstart' ]]
+  [[ ! -e "$(<"$config_path_file")" ]]
+}
+
 run_success_test
+run_migration_recovery_retry_test
 run_migration_failure_test
 run_readiness_failure_test
 run_configuration_shape_test
