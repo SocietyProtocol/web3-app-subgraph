@@ -53,31 +53,34 @@ function fill(value, id) {
   return value;
 }
 
-async function compare(a, b, queries, { retries = 4, waitMs = 15_000, log = console.log } = {}) {
+async function each(items, work) {
+  const waiting = [...items];
+  await Promise.all(
+    Array.from({ length: AT_ONCE }, async () => {
+      while (waiting.length > 0) await work(waiting.shift());
+    }),
+  );
+}
+
+async function compare(a, b, queries, { rounds = 4, waitMs = 15_000, log = console.log } = {}) {
   const ids = {};
-  const differences = [];
+  let open = [];
   let asked = 0;
 
-  // The two follow the chain at their own pace, so a difference counts only if it stays.
+  /** Asks both, and notes the question if the answers differ. Returns what A said. */
   async function same(operation, variables) {
-    for (let attempt = 0; ; attempt++) {
-      asked += 1;
-      let difference;
-      let data;
-      try {
-        const [one, two] = await Promise.all([ask(a, operation, variables), ask(b, operation, variables)]);
-        difference = firstDifference(one, two);
-        data = one;
-      } catch (error) {
-        difference = error.message;
-      }
-      if (!difference) return data;
-      if (attempt === retries) {
-        differences.push(`${operation} ${JSON.stringify(variables)}: ${difference}`);
-        return data;
-      }
-      await sleep(waitMs);
+    asked += 1;
+    let difference;
+    let data;
+    try {
+      const [one, two] = await Promise.all([ask(a, operation, variables), ask(b, operation, variables)]);
+      difference = firstDifference(one, two);
+      data = one;
+    } catch (error) {
+      difference = error.message;
     }
+    if (difference) open.push({ operation, variables, difference });
+    return data;
   }
 
   async function run({ operation, paged }, variables) {
@@ -92,15 +95,19 @@ async function compare(a, b, queries, { retries = 4, waitMs = 15_000, log = cons
   }
 
   for (const query of queries) {
-    const each = typeof query.forEach === "string" ? [...(ids[query.forEach] ?? [])] : (query.forEach ?? [undefined]);
-    const waiting = [...each];
-    await Promise.all(
-      Array.from({ length: AT_ONCE }, async () => {
-        while (waiting.length > 0) await run(query, fill(query.variables, waiting.shift()));
-      }),
-    );
-    log(`${query.operation}: ${query.forEach ? `${each.length} times` : `${ids[query.operation]?.size ?? 1} rows so far`}`);
+    const list = typeof query.forEach === "string" ? [...(ids[query.forEach] ?? [])] : (query.forEach ?? [undefined]);
+    await each(list, (id) => run(query, fill(query.variables, id)));
+    log(`${query.operation}: ${query.forEach ? `${list.length} times` : `${ids[query.operation]?.size ?? 0} rows so far`}`);
   }
+  // The two follow the chain at their own pace, so a difference counts only if it stays.
+  for (let round = 1; open.length > 0 && round <= rounds; round++) {
+    log(`${open.length} answers differ. Asking those again.`);
+    await sleep(waitMs);
+    const again = open;
+    open = [];
+    await each(again, ({ operation, variables }) => same(operation, variables));
+  }
+  const differences = open.map(({ operation, variables, difference }) => `${operation} ${JSON.stringify(variables)}: ${difference}`);
   if (!Object.values(ids).some((found) => found.size > 0)) differences.push("Nothing to compare: every list is empty.");
   return { asked, differences };
 }

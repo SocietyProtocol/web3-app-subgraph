@@ -34,7 +34,7 @@ PORT=8080
 
 Staging uses `http://staging-graph-node:8000/subgraphs/name/society-sepolia`. The gateway and graph-node must share the Docker network so those names resolve. `/healthz` is unauthenticated. Clients send `Authorization: Bearer <GRAPH_QUERY_GATEWAY_TOKEN>` to `POST /graphql`.
 
-In production the gateway only accepts those private graph-node hosts and the `society-mainnet`, `society-mainnet-v2`, and `society-sepolia` paths. Graph-node admin `8020`, PostgreSQL, and the Kubo API (`5001`) stay private.
+In production the gateway only accepts those private graph-node hosts and the `society-mainnet`, `society-mainnet-v2`, and `society-sepolia` paths. The stack in `infra/stack` uses the host `graph-node` and the path `society`. Graph-node admin `8020`, PostgreSQL, and the Kubo API (`5001`) stay private.
 
 The Dockerfile pins the Node base image to the explicit `24.13.0` patch tag and
 runs the final layer as the non-root `node` user. CI must resolve that tag to a

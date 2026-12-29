@@ -69,12 +69,14 @@ services:
     environment:
       GRAPH_NODE_SUBGRAPH_URL: http://graph-node:8000/subgraphs/name/society
       PORT: '8080'
+      NODE_OPTIONS: --max-old-space-size=64
     ports: ['${GATEWAY_IP:?}:8080:8080'] # the firewall lets only the forum server in
     networks: [query, outpost-graph]
     mem_limit: 128m
     healthcheck:
       <<: *check
-      test: [CMD, node, -e, "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      # Without a second node, which would need as much memory as the gateway itself
+      test: [CMD, bash, -c, "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '^ok' <&3"]
 
   # Holds the compiled subgraph and fresh metadata, and never talks to other IPFS nodes. Older metadata comes from
   # Filebase, see graph-node/entrypoint.sh.

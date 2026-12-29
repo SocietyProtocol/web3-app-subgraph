@@ -38,7 +38,7 @@ const graph = (change = {}) => ({ operationName, variables }) => {
   }
   return { data: { [operationName.toLowerCase()]: { id: variables.id, name: change[`${operationName} ${variables.id}`] ?? "same" } } };
 };
-const quick = { retries: 1, waitMs: 1, log: () => {} };
+const quick = { rounds: 1, waitMs: 1, log: () => {} };
 
 test("equal answers, with every query of the list accepted by the gateway", async (t) => {
   const [a, b] = [await endpoint(t, "A", graph()), await endpoint(t, "B", graph())];
