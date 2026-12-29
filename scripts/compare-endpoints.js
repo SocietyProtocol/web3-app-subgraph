@@ -64,39 +64,48 @@ async function each(items, work) {
 
 async function compare(a, b, queries, { rounds = 4, waitMs = 15_000, log = console.log } = {}) {
   const ids = {};
+  const unread = []; // lists that could not be read to their end: what they would have led to was never compared
   let open = [];
   let asked = 0;
 
-  /** Asks both, and notes the question if the answers differ. Returns what A said. */
-  async function same(operation, variables) {
+  function both(operation, variables) {
     asked += 1;
-    let difference;
-    let data;
-    try {
-      const [one, two] = await Promise.all([ask(a, operation, variables), ask(b, operation, variables)]);
-      difference = firstDifference(one, two);
-      data = one;
-    } catch (error) {
-      difference = error.message;
-    }
-    if (difference) open.push({ operation, variables, difference });
-    return data;
+    return Promise.all([ask(a, operation, variables), ask(b, operation, variables)]);
   }
 
-  async function run({ operation, paged }, variables) {
+  /** Asks both, and notes the question if the answers differ. */
+  async function same(operation, variables, answers = both(operation, variables)) {
+    const difference = await answers.then(([one, two]) => firstDifference(one, two)).catch((error) => error.message);
+    if (difference) open.push({ operation, variables, difference });
+  }
+
+  /** Reads a list to its end on both sides and keeps the ids that either has. A page that fails is asked again. */
+  async function readList(operation, variables) {
+    ids[operation] ??= new Set();
     for (let skip = 0; ; skip += PAGE) {
-      const data = await same(operation, paged ? { ...variables, first: PAGE, skip } : variables);
-      const rows = data && Object.values(data)[0];
-      if (!paged || !rows) return;
-      ids[operation] ??= new Set();
-      for (const row of rows) ids[operation].add(row.id);
-      if (rows.length < PAGE) return;
+      const page = { ...variables, first: PAGE, skip };
+      let answers;
+      for (let left = rounds; !answers; left--) {
+        try {
+          answers = await both(operation, page);
+        } catch (error) {
+          if (left === 0) {
+            unread.push(`${operation} ${JSON.stringify(page)}: not read to its end: ${error.message}`);
+            return;
+          }
+          await sleep(waitMs);
+        }
+      }
+      await same(operation, page, Promise.resolve(answers));
+      const lists = answers.map((data) => Object.values(data)[0]);
+      for (const row of lists.flat()) ids[operation].add(row.id);
+      if (lists.every((rows) => rows.length < PAGE)) return;
     }
   }
 
   for (const query of queries) {
     const list = typeof query.forEach === "string" ? [...(ids[query.forEach] ?? [])] : (query.forEach ?? [undefined]);
-    await each(list, (id) => run(query, fill(query.variables, id)));
+    await each(list, (id) => (query.paged ? readList : same)(query.operation, fill(query.variables, id)));
     log(`${query.operation}: ${query.forEach ? `${list.length} times` : `${ids[query.operation]?.size ?? 0} rows so far`}`);
   }
   // The two follow the chain at their own pace, so a difference counts only if it stays.
@@ -108,7 +117,10 @@ async function compare(a, b, queries, { rounds = 4, waitMs = 15_000, log = conso
     await each(again, ({ operation, variables }) => same(operation, variables));
   }
   const differences = open.map(({ operation, variables, difference }) => `${operation} ${JSON.stringify(variables)}: ${difference}`);
-  if (!Object.values(ids).some((found) => found.size > 0)) differences.push("Nothing to compare: every list is empty.");
+  differences.push(...unread);
+  for (const operation of new Set(queries.filter(({ paged, forEach }) => paged && !forEach).map((query) => query.operation))) {
+    if (ids[operation].size === 0) differences.push(`Nothing to compare: ${operation} is empty.`);
+  }
   return { asked, differences };
 }
 

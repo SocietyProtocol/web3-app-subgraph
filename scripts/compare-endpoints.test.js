@@ -73,6 +73,50 @@ test("an error or two empty answers are no success", async (t) => {
   assert.match((await compare(empty, empty, queries, quick)).differences[0], /Nothing to compare/);
 });
 
+const badgesOnly = [
+  { operation: "Badges", variables: { orderBy: "id", orderDirection: "asc" }, paged: true },
+  { operation: "Badge", variables: { id: "$id" }, forEach: "Badges" },
+];
+/** Answers like the graph, but fails when `when` says so. */
+const failing = (answer, when) => (request) => (when(request) ? { errors: [{ message: "busy" }] } : answer(request));
+
+test("a list that fails once is asked again, and what depends on it is still compared", async (t) => {
+  let failures = 1;
+  const wrong = failing(graph({ "Badge 1": "wrong" }), ({ operationName }) => operationName === "Badges" && failures-- > 0);
+  const [a, b] = [await endpoint(t, "A", graph()), await endpoint(t, "B", wrong)];
+  const { differences } = await compare(a, b, badgesOnly, quick);
+  assert.deepEqual(differences, ['Badge {"id":"1"}: badge.name: "same" and "wrong"']);
+});
+
+test("a list that could not be read to its end is no success, also when it answers later", async (t) => {
+  let failures = 2; // the first question and its only repeat
+  const late = failing(graph(), ({ operationName }) => operationName === "Users" && failures-- > 0);
+  const [a, b] = [await endpoint(t, "A", graph()), await endpoint(t, "B", late)];
+  const { differences } = await compare(a, b, require("./compare-queries.json"), quick);
+  assert.equal(differences.length, 1);
+  assert.match(differences[0], /^Users .*not read to its end: B answered/);
+});
+
+test("one empty list is no success, even when others are filled", async (t) => {
+  const noUsers = (request) => (request.operationName === "Users" ? { data: { users: [] } } : graph()(request));
+  const [a, b] = [await endpoint(t, "A", noUsers), await endpoint(t, "B", noUsers)];
+  const { differences } = await compare(a, b, require("./compare-queries.json"), quick);
+  assert.deepEqual(differences, ["Nothing to compare: Users is empty."]);
+});
+
+test("looks at what only one side has, and at every page of the longer list", async (t) => {
+  const badges = Array.from({ length: 1001 }, (_, n) => ({ id: `${n}` }));
+  const paged = (rows) => (request) => {
+    if (request.operationName !== "Badges") return graph()(request);
+    const { first, skip } = request.variables;
+    return { data: { badges: rows.slice(skip, skip + first) } };
+  };
+  const [a, b] = [await endpoint(t, "A", paged(badges.slice(0, 999))), await endpoint(t, "B", paged(badges))];
+  const { asked, differences } = await compare(a, b, badgesOnly, quick);
+  assert.equal(asked, 2 + 1001 + 2); // two pages, every badge, both pages again
+  assert.equal(differences.length, 2);
+});
+
 test("firstDifference looks into lists and missing values", () => {
   assert.equal(firstDifference({ a: [1, 2] }, { a: [1, 2] }), undefined);
   assert.equal(firstDifference({ a: [{ n: 1 }] }, { a: [{ n: 1 }, { n: 2 }] }), 'a.1: nothing and {"n":2}');
