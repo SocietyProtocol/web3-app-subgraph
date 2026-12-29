@@ -69,7 +69,24 @@ docker compose up --detach --wait --wait-timeout 300 || { docker compose logs --
   "select rolpassword is null from pg_authid where rolname = 'postgres'") == t ]] || fail 'the superuser can sign in with a password'
 
 docker compose exec --no-TTY chain cast rpc anvil_mine 100 > /dev/null
+filebase_away() {
+  docker compose exec --no-TTY graph-node sh -c \
+    'mkdir -p /tmp/bin; printf "#!/bin/sh\nexit 1\n" > /tmp/bin/filebase-answers; chmod +x /tmp/bin/filebase-answers'
+}
+filebase_away
+if ./check.sh 2> refused; then fail 'a new subgraph was taken while Filebase is away'; fi
+grep --quiet 'Filebase does not answer' refused || { cat refused; fail 'refused for another reason'; }
+[[ $(docker compose exec --no-TTY graph-node graphman info society 2> /dev/null) != *Qm* ]] || fail 'the refused subgraph is there'
+docker compose exec --no-TTY graph-node rm -r /tmp/bin
 ./check.sh || { docker compose logs --tail 50 graph-node; fail 'graph-node did not take the subgraph'; }
+
+filebase_away
+./check.sh > /dev/null || fail 'a subgraph that is already there needs Filebase'
+
+if docker compose exec --no-TTY kubo-proxy nc -z -w 3 graph-node 8020; then fail "kubo-proxy reaches graph-node's admin port"; fi
+docker compose exec --no-TTY gateway bash -c '</dev/tcp/graph-node/8020' || fail "graph-node's admin port is not where this test looks"
+docker compose exec --no-TTY postgres psql --no-align --tuples-only --command 'show synchronous_commit' | grep --quiet '^on$' ||
+  fail 'a database crash could lose blocks that graph-node takes for stored'
 
 # From where the web app is: only one call gets through to kubo
 docker compose exec --no-TTY --env "TOKEN=$token" gateway node --input-type=module - <<'JS' || fail 'the web app sees the wrong things'

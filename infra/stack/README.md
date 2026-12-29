@@ -55,7 +55,7 @@ So first deploy the new fields, then, when they are there, the queries that use 
 ## Is the new server as good as the old one?
 
 `scripts/compare-endpoints.js` asks two gateways the app's own queries, over every badge, user and community, and names
-each difference that stays for a minute. Do this before the web app and the forum use a new server. Reach both through a tunnel,
+each difference that stays for a minute. A list that it can't read to the end, or that is empty, counts as a difference. Do this before the web app and the forum use a new server. Reach both through a tunnel,
 and give the tokens as variables, not as arguments:
 
 ```sh
@@ -92,8 +92,8 @@ graph-node asks for new blocks every 6 seconds (`graph-node/graph-node.toml`).
   `postgres_fdw`, `pg_stat_statements`) and the right to use `postgres_fdw`. `postgres/init.sh` does that at the first
   start and then takes the superuser's password away, so it works only from inside the container.
 - All containers run without root rights, with a read-only system and without extra Linux capabilities.
-- graph-node has no password on its admin port. `gateway` shares a network with it, so someone who takes over the
-  gateway could deploy another subgraph.
+- graph-node has no password on its admin port. `gateway` and `kubo` share a network with it, so someone who takes over
+  one of them could deploy another subgraph. `kubo-proxy` can't reach it.
 - Metadata that the web app adds is not pinned. Above about 450 MB kubo throws it away, because Filebase has it too.
 
 ## Outgoing connections
@@ -106,6 +106,11 @@ graph-node asks for new blocks every 6 seconds (`graph-node/graph-node.toml`).
 graph-node refuses to start when one of its IPFS sources does not answer. So while Filebase is away, `entrypoint.sh`
 starts it with kubo alone, and adds Filebase as soon as it answers again. Until then some names and pictures can be
 missing.
+
+graph-node switches to a new version of the subgraph when the blocks are read, even if metadata is still missing. So
+`check.sh` refuses a new version while Filebase does not answer, and the deploy goes back; a release with a subgraph that
+graph-node already has goes through. If Filebase goes away later, while the new version is catching up, nothing stops
+the switch: names and pictures are then missing until Filebase answers again, or until you go back.
 
 ## Testing
 

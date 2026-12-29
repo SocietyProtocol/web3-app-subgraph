@@ -13,19 +13,11 @@ case ${OUTPOST_ENV:?} in
 esac
 sed "s/NETWORK/$network/" /etc/graph-node.toml > "$GRAPH_NODE_CONFIG"
 
-# kubo has the subgraph and new metadata, Filebase has all metadata
-filebase=ipfs.filebase.io
-filebase_answers() { # the question graph-node asks at its start; this image has no curl
-  local answer
-  answer=$(printf 'HEAD /ipfs/QmUNLLsPACCz1vLxQVkXqqLX5R1X345qqfHbsf67hvA3Nn HTTP/1.1\r\nHost: %s\r\nCache-Control: only-if-cached\r\nConnection: close\r\n\r\n' $filebase |
-    timeout 10 openssl s_client -quiet -verify_return_error -verify_hostname $filebase -servername $filebase -connect $filebase:443 2> /dev/null) || true
-  [[ $answer =~ ^HTTP/1\.1\ (200|412) ]]
-}
-
 node=
 start() {
   sources=(--ipfs http://kubo:5001)
-  if filebase_answers; then sources+=(--ipfs "https://$filebase"); else echo 'Filebase does not answer. Starting without it.'; fi
+  # kubo has the subgraph and new metadata, Filebase has all metadata
+  if filebase-answers; then sources+=(--ipfs https://ipfs.filebase.io); else echo 'Filebase does not answer. Starting without it.'; fi
   graph-node "${sources[@]}" &
   node=$!
 }
@@ -48,7 +40,7 @@ while true; do
     echo "Stopping graph-node: its disk is $used % full."
     stop
     limit=$start_below
-  elif ((${#sources[@]} == 2)) && filebase_answers; then
+  elif ((${#sources[@]} == 2)) && filebase-answers; then
     echo 'Filebase answers again. Restarting graph-node with it.'
     stop
     start

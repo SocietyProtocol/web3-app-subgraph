@@ -87,7 +87,7 @@ services:
       OUTPOST_ENV: ${OUTPOST_ENV}
       GOMEMLIMIT: 150MiB
     volumes: ['${STACK_ROOT}/data/kubo:/data/ipfs']
-    networks: [ipfs]
+    networks: [ipfs, add]
     mem_limit: 192m
     healthcheck:
       <<: *check
@@ -97,7 +97,7 @@ services:
   kubo-proxy:
     <<: *service
     image: ${KUBO_PROXY_IMAGE:?}
-    networks: [ipfs, outpost-graph]
+    networks: [add, outpost-graph] # not ipfs: graph-node's admin port has no password
     mem_limit: 32m
     healthcheck:
       <<: *check
@@ -107,5 +107,6 @@ networks:
   default: # the way out, for the Ethereum RPC and the public IPFS gateway
   database: { internal: true }
   ipfs: { internal: true }
+  add: { internal: true }
   query: { internal: true }
   outpost-graph: { external: true }
