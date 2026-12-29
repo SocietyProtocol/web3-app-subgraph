@@ -52,6 +52,14 @@ request is parsed, normalized with `print(parse(query))`, and compared to its
 immutable persisted source and SHA-256 hash. Same-name documents with altered
 selections are rejected, as are mutations, subscriptions, and introspection.
 
+Clients always send and get exactly these documents. Upstream the gateway also
+asks for the `id` of every `metadata` whose `imageUrl` is in the document, and
+takes it out of the answer again. The id is the CID of the metadata file. Some
+old files hold their picture as a data URI, which the subgraph drops;
+`generated/image-metadata-cids.json` has the CID of each of them and the address
+the picture has now. A member who changed or removed the picture has another
+metadata file, so the old picture does not come back.
+
 Variable names/types and limits are metadata on each exact persisted operation.
 Undeclared variables are rejected; list pages, scalar values, arrays, filter depth,
 filter keys, node counts, and variable payload bytes are capped per operation while
