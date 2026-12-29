@@ -72,7 +72,7 @@ services:
       NODE_OPTIONS: --max-old-space-size=64
     ports: ['${GATEWAY_IP:?}:8080:8080'] # the firewall lets only the forum server in
     networks: [query, outpost-graph]
-    mem_limit: 256m
+    mem_limit: 384m
     healthcheck:
       <<: *check
       # Without a second node, which would need as much memory as the gateway itself

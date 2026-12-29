@@ -8,20 +8,27 @@ with 2 GB of memory that also runs the web app. The files outside this folder (`
 | :-- | --: | :-- | :-- |
 | `graph-node` | 768 MB | Reads the chain, answers queries | `gateway` |
 | `postgres` | 256 MB | Its database | `graph-node` |
-| `gateway` | 256 MB | Lets through the app's own queries only | The web app over the network `outpost-graph`, the forum over the server's private address |
+| `gateway` | 384 MB | Lets through the app's own queries only | The web app over the network `outpost-graph`, the forum over the server's private address |
 | `kubo` | 192 MB | Holds the compiled subgraph and new metadata | `graph-node`, `kubo-proxy` |
 | `kubo-proxy` | 32 MB | Lets the web app add a small file, nothing else | The web app, as `http://kubo-proxy:5002` |
 
-These are limits, and with those of the web app (512 MB, its tunnel 96 MB) they add up to more than 2 GB. What is really
-used fits. The most each one used in tests with up to 100 queries at a time for pages of 1,000 members, on a laptop:
+These are limits, and with those of the web app (512 MB, its tunnel 96 MB) they add up to more than 2 GB. What was really
+used in tests fits. The most each one used, with up to 100 queries at a time for pages of 1,000 members who all have a bio
+of 500 characters, the longest the app accepts:
 
-| graph-node | postgres | gateway | kubo and kubo-proxy | web app | its tunnel (limit, not measured) | the system (estimate) | Sum |
+| graph-node | postgres | gateway (its limit) | kubo and kubo-proxy | web app | its tunnel (its limit) | the system (estimate) | Sum |
 | --: | --: | --: | --: | --: | --: | --: | --: |
-| 377 MB | 123 MB | 225 MB | 29 MB | 371 MB | 96 MB | 300 MB | **1,521 MB** |
+| 575 MB | 147 MB | 384 MB | 21 MB | 377 MB | 96 MB | 300 MB | **1,900 MB** |
 
-All containers but the tunnel, running together, used 981 MB at the worst moment. The gateway needs its 256 MB for the
-32 answers it handles at once, much of it outside Node's heap (limited to 64 MB). `GRAPH_QUERY_GATEWAY_MAX_IN_FLIGHT=10`
-would save memory, but under the same load it refused queries.
+All containers but the tunnel, running together, used 1,235 MB at the worst moment. This was on a laptop, with graph-node
+emulated. **Not measured:** graph-node while it indexes, which it also does next to the old version after an update, and
+the web app while it resizes pictures or takes uploads. If graph-node then needs its whole 768 MB, the sum is 2,093 MB and
+the server has to swap.
+
+The gateway handles 32 answers at once, much of it outside Node's heap (limited to 64 MB). With such bios an answer has
+up to 3 MB and the gateway used at most 302 MB. It can still reach its limit and swap: it did when all texts were 500
+Chinese characters (7 MB an answer). When 100 of the largest queries come at once and wait longer than 3 seconds, it
+refuses some as busy. `GRAPH_QUERY_GATEWAY_MAX_IN_FLIGHT=10` would save memory, but then it refuses them sooner.
 
 **Nothing here needs a backup.** With an empty disk, the next deploy indexes everything again from the chain. Mainnet
 took 15 minutes and a database of 254 MB in a test on a laptop.
