@@ -13,5 +13,9 @@ RUN infra/stack/kubo/build-subgraph.sh mainnet /out/production && infra/stack/ku
 FROM kubo
 COPY --from=subgraph /out /subgraph
 COPY --chmod=755 infra/stack/kubo/init.sh /container-init.d/init.sh
+# One folder for each storage format of kubo, so that the previous release still finds its own. If this stops the build,
+# a new kubo has a new format: put its number here.
+ENV IPFS_PATH=/data/ipfs/18
+RUN [ "$(ipfs version --repo)" = "${IPFS_PATH##*/}" ]
 USER 1000:100
-CMD ["daemon", "--migrate=true", "--offline", "--enable-gc"]
+CMD ["daemon", "--offline", "--enable-gc"]
