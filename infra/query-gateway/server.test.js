@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const http = require("node:http");
 const { test, afterEach } = require("node:test");
+const { parse } = require("graphql");
 
 const { PERSISTED_DOCUMENTS } = require("./generated/registry");
 const {
@@ -62,6 +63,11 @@ async function makeGateway(upstreamHandler, overrides = {}) {
 
 function query(name) {
   return PERSISTED_DOCUMENTS[name].query;
+}
+
+/** A query as the gateway sends it upstream, without what the gateway added. */
+function withoutMetadataIds(upstreamQuery) {
+  return upstreamQuery.replace(/\n *gatewayMetadataId: id(?=\n)/g, "");
 }
 
 async function request(baseUrl, options = {}) {
@@ -358,7 +364,10 @@ test("accepts the new Badge document and refuses the one before createdBy", asyn
     body: graphBody("Badge", { id: "91" }),
   });
   assert.equal(accepted.status, 200);
-  assert.deepEqual(forwarded, [{ query: query("Badge"), operationName: "Badge", variables: { id: "91" } }]);
+  assert.deepEqual(
+    forwarded.map((body) => ({ ...body, query: withoutMetadataIds(body.query) })),
+    [{ query: query("Badge"), operationName: "Badge", variables: { id: "91" } }],
+  );
 
   // The client and the registry ship together: a client still on the old
   // document is refused, not answered with a partial badge.
@@ -414,25 +423,101 @@ test("strips data-URI photos from upstream GraphQL data", async () => {
   assert.equal(stripped.users[0].name, "Ada");
 });
 
-test("fills null photos from the entity id map", async () => {
-  const { stripDataUriImages } = require("./server");
-  const entityCids = require("./generated/image-entity-cids.json");
-  const entityId = Object.keys(entityCids).find((key) => key.startsWith("0x"));
-  assert.ok(entityId);
-  const stripped = stripDataUriImages({
-    users: [
-      {
-        id: entityId,
-        name: "Ada",
-        imageUrl: null,
-        metadata: { name: "Ada", imageUrl: null },
-        profile: { id: "48" },
-      },
-    ],
+// The metadata files whose data-URI picture was moved to a file of its own.
+const OLD_PICTURES = require("./generated/image-metadata-cids.json");
+const [OLD_FILE, OLD_PICTURE] = Object.entries(OLD_PICTURES)[0];
+const NEW_FILE = "bafkreinewmetadatafile";
+
+/** What graph-node answers to a selection when every metadata is the file `file`. */
+function answerTo({ selections }, file, imageUrl, inMetadata = false) {
+  return Object.assign(
+    {},
+    ...selections.map((node) => {
+      if (node.kind === "InlineFragment") return answerTo(node.selectionSet, file, imageUrl, inMetadata);
+      assert.equal(node.kind, "Field");
+      const field = node.name.value;
+      const key = node.alias?.value ?? field;
+      if (field === "metadata") return { [key]: answerTo(node.selectionSet, file, imageUrl, true) };
+      if (node.selectionSet) return { [key]: [answerTo(node.selectionSet, file, imageUrl)] };
+      if (field === "imageUrl") return { [key]: inMetadata ? imageUrl : null };
+      if (field === "id") return { [key]: inMetadata ? file : "17" };
+      return { [key]: "text" };
+    }),
+  );
+}
+
+/** Sends a persisted query through a gateway whose upstream has `file` for every metadata. */
+async function askWithMetadata(name, variables, file, imageUrl) {
+  let received;
+  const baseUrl = await makeGateway(async (upstreamRequest, response) => {
+    let body = "";
+    for await (const chunk of upstreamRequest) body += chunk;
+    received = JSON.parse(body);
+    const { selectionSet } = parse(received.query).definitions[0];
+    response.end(JSON.stringify({ data: answerTo(selectionSet, file, imageUrl) }));
   });
-  assert.equal(stripped.users[0].imageUrl, entityCids[entityId]);
-  assert.equal(stripped.users[0].metadata.imageUrl, entityCids[entityId]);
-  assert.deepEqual(stripped.users[0].profile, { id: "48" });
+  const result = await request(baseUrl, {
+    headers: { "content-type": "application/json" },
+    body: graphBody(name, variables),
+  });
+  assert.equal(result.status, 200);
+  return { data: (await result.json()).data, received };
+}
+
+const PAGE = { first: 10, skip: 0, orderDirection: "asc" };
+const PICTURE_QUERIES = {
+  Badge: { id: "17" },
+  Badges: { ...PAGE, orderBy: "id" },
+  Communities: { ...PAGE, orderBy: "createdAt" },
+  Community: { id: "17" },
+  CommunityActivities: { communityId: "17", first: 10, skip: 0 },
+  CommunityMembers: { first: 10, skip: 0 },
+  User: { id: address(1) },
+  Users: { ...PAGE, orderBy: "name" },
+};
+
+test("every query for pictures is in the list of these tests", () => {
+  const names = Object.keys(PERSISTED_DOCUMENTS).filter((name) => query(name).includes("imageUrl"));
+  assert.deepEqual(names.sort(), Object.keys(PICTURE_QUERIES).sort());
+});
+
+for (const [name, variables] of Object.entries(PICTURE_QUERIES)) {
+  test(`${name}: an old metadata file gets its picture back everywhere, and the answer has only what was asked`, async () => {
+    const { data, received } = await askWithMetadata(name, variables, OLD_FILE, null);
+    const asked = parse(query(name)).definitions[0].selectionSet;
+    assert.deepEqual(data, answerTo(asked, OLD_FILE, OLD_PICTURE));
+    assert.equal(withoutMetadataIds(received.query), query(name));
+    assert.equal(received.operationName, name);
+    assert.deepEqual(received.variables, variables);
+  });
+
+  test(`${name}: a changed or removed picture stays as it is`, async () => {
+    const asked = parse(query(name)).definitions[0].selectionSet;
+    for (const imageUrl of ["https://ipfs.example/ipfs/bafynew", null, ""]) {
+      const { data } = await askWithMetadata(name, variables, NEW_FILE, imageUrl);
+      assert.deepEqual(data, answerTo(asked, NEW_FILE, imageUrl));
+    }
+  });
+}
+
+test("the old pictures are found by metadata file only, never by member or badge", () => {
+  for (const file of Object.keys(OLD_PICTURES)) assert.match(file, /^(Qm[1-9A-Za-z]{44}|bafybei[a-z2-7]{52}|bafkrei[a-z2-7]{52})$/);
+});
+
+test("a metadata file that is not read yet has no old picture", async () => {
+  const baseUrl = await makeGateway((_request, response) => {
+    response.end(JSON.stringify({ data: { user: { id: address(1), imageUrl: null, metadata: null } } }));
+  });
+  const result = await request(baseUrl, {
+    headers: { "content-type": "application/json" },
+    body: graphBody("User", { id: address(1) }),
+  });
+  assert.deepEqual((await result.json()).data, { user: { id: address(1), imageUrl: null, metadata: null } });
+});
+
+test("queries without pictures go upstream as they are", async () => {
+  const { received } = await askWithMetadata("AuctionStatus", { id: "1" }, OLD_FILE, null);
+  assert.equal(received.query, query("AuctionStatus"));
 });
 
 test("accepts only the public health route and JSON POST GraphQL requests", async () => {
