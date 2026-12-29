@@ -13,17 +13,17 @@ with 2 GB of memory that also runs the web app. The files outside this folder (`
 | `kubo-proxy` | 32 MB | Lets the web app add a small file, nothing else | The web app, as `http://kubo-proxy:5002` |
 
 These are limits, and with those of the web app (640 MB, its tunnel 96 MB) they add up to more than 2 GB. What was really
-used in tests fits. The most each one used, with up to 100 queries at a time for pages of 1,000 members who all have a bio
-of 500 characters, the longest the app accepts. The web app was measured on its own, with 24 pages, 40 queries and 20
-large pictures at a time:
+used in tests just about fits. The most each one used, with up to 100 queries at a time for pages of 1,000 members who all have a bio
+of 500 characters, the longest the app accepts. The web app was measured on its own, with 24 pages and 20 large pictures
+at a time:
 
 | graph-node | postgres | gateway (its limit) | kubo and kubo-proxy | web app | its tunnel (its limit) | the system (estimate) | Sum |
 | --: | --: | --: | --: | --: | --: | --: | --: |
-| 575 MB | 147 MB | 384 MB | 21 MB | 441 MB | 96 MB | 300 MB | **1,964 MB** |
+| 575 MB | 147 MB | 384 MB | 21 MB | 532 MB | 96 MB | 300 MB | **2,055 MB** |
 
 All containers but the tunnel, running together without pictures, used 1,235 MB at the worst moment. This was on a laptop, with graph-node
 emulated. **Not measured:** graph-node while it indexes, which it also does next to the old version after an update, and
-the web app while it takes uploads. If graph-node then needs its whole 768 MB, the sum is 2,157 MB and
+the web app while it takes uploads. If graph-node then needs its whole 768 MB, the sum is 2,248 MB and
 the server has to swap.
 
 The gateway handles 32 answers at once, much of it outside Node's heap (limited to 64 MB). With such bios an answer has
