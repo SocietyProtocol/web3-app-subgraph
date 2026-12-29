@@ -729,6 +729,13 @@ test("validates tokens, production upstream policy, and canonicalization", () =>
         "http://staging-graph-node:8000/subgraphs/name/society-sepolia",
     }),
   );
+  assert.doesNotThrow(() =>
+    readConfig({
+      ...base,
+      NODE_ENV: "production",
+      GRAPH_NODE_SUBGRAPH_URL: "http://graph-node:8000/subgraphs/name/society",
+    }),
+  );
   assert.throws(
     () =>
       readConfig({

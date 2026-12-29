@@ -1,0 +1,17 @@
+# kubo with the compiled subgraph inside: graph-node reads those files from IPFS each time it starts.
+# docker build -f infra/stack/kubo/Dockerfile . (from the root of the repo)
+FROM ipfs/kubo:v0.43.2@sha256:31b965f24ee47e3cb3832a5e3973f5102dd643932a9621a8c2fd7dbe5a0a799b AS kubo
+
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS subgraph
+WORKDIR /src
+COPY --from=kubo /usr/local/bin/ipfs /usr/local/bin/
+COPY package.json yarn.lock ./
+RUN corepack yarn@1.22.22 install --frozen-lockfile --ignore-scripts
+COPY . .
+RUN infra/stack/kubo/build-subgraph.sh mainnet /out/production && infra/stack/kubo/build-subgraph.sh sepolia /out/staging
+
+FROM kubo
+COPY --from=subgraph /out /subgraph
+COPY --chmod=755 infra/stack/kubo/init.sh /container-init.d/init.sh
+USER 1000:100
+CMD ["daemon", "--migrate=true", "--offline", "--enable-gc"]
