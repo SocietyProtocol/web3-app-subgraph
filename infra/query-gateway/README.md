@@ -47,10 +47,14 @@ The gateway enforces a 128 KiB request limit and an 8 KiB query-string byte limi
 The largest current persisted document is `CommunityActivities` at 1,413 UTF-8 bytes; 8 KiB is
 intentionally above that measured basis while remaining well below the request
 cap. GraphQL parsing uses the standard parser with a strict 512-token ceiling.
-Only the 13 canonical documents in `generated/registry.js` are accepted: each
+Only the 14 canonical documents in `generated/registry.js` are accepted: each
 request is parsed, normalized with `print(parse(query))`, and compared to its
 immutable persisted source and SHA-256 hash. Same-name documents with altered
 selections are rejected, as are mutations, subscriptions, and introspection.
+A changed document therefore gets a new name, and the old one stays until no app
+asks for it any more: `BadgeDetails` replaces `Badge`, whose bios of up to 1,000
+holders no page shows. Release this gateway first, then the app. Remove `Badge`
+when there is no going back to an app from before.
 
 Clients always send and get exactly these documents. Upstream the gateway also
 asks for the `id` of every `metadata` whose `imageUrl` is in the document, and
