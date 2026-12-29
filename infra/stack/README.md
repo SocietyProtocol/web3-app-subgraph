@@ -13,7 +13,8 @@ with 2 GB of memory that also runs the web app. The files outside this folder (`
 | `kubo-proxy` | 32 MB | Lets the web app add a small file, nothing else | The web app, as `http://kubo-proxy:5002` |
 
 These are limits, and with those of the web app (640 MB, its tunnel 96 MB) they add up to more than 2 GB. What was really
-used in tests just about fits. The most each one used, with up to 100 queries at a time for pages of 1,000 members who all have a bio
+used in tests is about 2 GB, if every one is at its worst at the same moment: then the server swaps a little. The most
+each one used, with up to 100 queries at a time for pages of 1,000 members who all have a bio
 of 500 characters, the longest the app accepts. The web app was measured on its own, with 24 pages and 20 large pictures
 at a time:
 
