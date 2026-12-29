@@ -9,11 +9,13 @@ try {
 } catch {
   IMAGE_CIDS = {};
 }
-let IMAGE_ENTITY_CIDS = {};
+// Old pictures by the id (the CID) of the metadata file that held them as a
+// data URI, which the subgraph drops.
+let IMAGE_METADATA_CIDS = {};
 try {
-  IMAGE_ENTITY_CIDS = require("./generated/image-entity-cids.json");
+  IMAGE_METADATA_CIDS = require("./generated/image-metadata-cids.json");
 } catch {
-  IMAGE_ENTITY_CIDS = {};
+  IMAGE_METADATA_CIDS = {};
 }
 
 const MAX_REQUEST_BYTES = 128 * 1024;
@@ -34,6 +36,31 @@ const MAX_QUERY_BYTES = 8 * 1024;
 const MAX_GRAPHQL_TOKENS = 512;
 
 const ALLOWED_OPERATION_NAMES = new Set(Object.keys(PERSISTED_DOCUMENTS));
+
+const METADATA_ID_ALIAS = "gatewayMetadataId";
+const METADATA_ID_FIELD = parse(`{ ${METADATA_ID_ALIAS}: id }`).definitions[0].selectionSet.selections[0];
+
+/**
+ * The persisted query plus the id of every metadata whose picture it asks for.
+ * The id is under its own alias, so the answer can go back without it.
+ */
+function withMetadataIds(query) {
+  return print(
+    visit(parse(query, { noLocation: true }), {
+      Field(node) {
+        const selections = node.selectionSet?.selections ?? [];
+        if (node.name.value !== "metadata" || !selections.some((field) => field.name?.value === "imageUrl")) {
+          return undefined;
+        }
+        return { ...node, selectionSet: { ...node.selectionSet, selections: [...selections, METADATA_ID_FIELD] } };
+      },
+    }),
+  );
+}
+
+const UPSTREAM_QUERIES = new Map(
+  Object.entries(PERSISTED_DOCUMENTS).map(([name, { query }]) => [name, withMetadataIds(query)]),
+);
 
 class GatewayError extends Error {
   constructor(status, message, headers) {
@@ -386,19 +413,6 @@ function sanitizeGraphQLErrors(errors) {
   return errors.map(() => ({ message: "Upstream GraphQL error" }));
 }
 
-function isBlankImage(value) {
-  return (
-    value == null ||
-    value === "" ||
-    (typeof value === "string" && value.startsWith("data:image/"))
-  );
-}
-
-function mappedEntityImage(id) {
-  if (typeof id !== "string" || id.length === 0) return null;
-  return IMAGE_ENTITY_CIDS[id] || IMAGE_ENTITY_CIDS[id.toLowerCase()] || null;
-}
-
 function stripDataUriImages(value, depth = 0) {
   if (depth > 12) return value;
   if (typeof value === "string") {
@@ -412,22 +426,12 @@ function stripDataUriImages(value, depth = 0) {
   if (isPlainObject(value)) {
     const next = {};
     for (const [key, child] of Object.entries(value)) {
-      next[key] = stripDataUriImages(child, depth + 1);
+      if (key !== METADATA_ID_ALIAS) next[key] = stripDataUriImages(child, depth + 1);
     }
-    if (Object.hasOwn(next, "imageUrl")) {
-      const mapped = mappedEntityImage(next.id);
-      if (mapped && isBlankImage(next.imageUrl)) {
-        next.imageUrl = mapped;
-      }
-    }
-    if (
-      isPlainObject(next.metadata) &&
-      Object.hasOwn(next.metadata, "imageUrl") &&
-      isBlankImage(next.metadata.imageUrl) &&
-      typeof next.imageUrl === "string" &&
-      next.imageUrl.startsWith("http")
-    ) {
-      next.metadata.imageUrl = next.imageUrl;
+    // Only the file itself tells an old picture from a changed or removed one:
+    // a member who saves again has another metadata file.
+    if (Object.hasOwn(value, METADATA_ID_ALIAS) && !next.imageUrl) {
+      next.imageUrl = IMAGE_METADATA_CIDS[value[METADATA_ID_ALIAS]] ?? next.imageUrl;
     }
     return next;
   }
@@ -459,7 +463,7 @@ async function forwardQuery(payload, config, state, request, response) {
       method: "POST",
       redirect: "error",
       headers: { accept: "application/json", "content-type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, query: UPSTREAM_QUERIES.get(payload.operationName) }),
       signal: controller.signal,
     });
     const rawBody = await readUpstreamBody(upstreamResponse, controller, config.upstreamResponseCap);
