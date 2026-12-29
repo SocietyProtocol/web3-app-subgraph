@@ -85,7 +85,7 @@ filebase_away
 
 if docker compose exec --no-TTY kubo-proxy nc -z -w 3 graph-node 8020; then fail "kubo-proxy reaches graph-node's admin port"; fi
 docker compose exec --no-TTY gateway bash -c '</dev/tcp/graph-node/8020' || fail "graph-node's admin port is not where this test looks"
-docker compose exec --no-TTY postgres psql --no-align --tuples-only --command 'show synchronous_commit' | grep --quiet '^on$' ||
+[[ $(docker compose exec --no-TTY postgres psql --no-align --tuples-only --command 'show synchronous_commit') == on ]] ||
   fail 'a database crash could lose blocks that graph-node takes for stored'
 
 # From where the web app is: only one call gets through to kubo
