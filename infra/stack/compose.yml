@@ -1,0 +1,112 @@
+# graph-node with its own database, the query gateway and a small IPFS node, for a server with 2 GB of memory.
+# Nothing here is irreplaceable: with empty disks, everything is indexed again from the chain.
+# The server gives OUTPOST_ENV, GATEWAY_IP (its private address) and STACK_ROOT. The graph disk is at STACK_ROOT/data.
+name: outpost-graph
+
+x-service: &service
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  pids_limit: 256
+  logging:
+    driver: local
+    options: { max-size: 10m, max-file: '5' }
+
+x-check: &check
+  interval: 15s
+  timeout: 5s
+  retries: 4
+  start_period: 90s
+  start_interval: 2s
+
+services:
+  graph-node:
+    <<: *service
+    image: ${GRAPH_NODE_IMAGE:?}
+    env_file: [{ path: env/graph-node.env, format: raw }]
+    environment:
+      OUTPOST_ENV: ${OUTPOST_ENV:?}
+      # Keep about 250 blocks. Without this every block since the first start stays in the database, about 3 GB a day.
+      GRAPH_ETHEREUM_CLEANUP_BLOCKS: 'true'
+      # The schema has a full text search, and graph-node refuses it without this.
+      GRAPH_ALLOW_NON_DETERMINISTIC_FULLTEXT_SEARCH: 'true'
+      # A new version of the subgraph answers queries only once it has caught up. Until then the old one does.
+      EXPERIMENTAL_SUBGRAPH_VERSION_SWITCHING_MODE: synced
+      # Keep a replaced version for two weeks (in minutes), so that going back needs no new index.
+      GRAPH_REMOVE_UNUSED_INTERVAL: '20160'
+      # MB. The default of 1000 is more than the whole container may use.
+      GRAPH_QUERY_CACHE_MAX_MEM: '32'
+    volumes: ['${STACK_ROOT:?}/data/usage:/disk:ro'] # an empty folder, only to see how full the disk is
+    networks: [default, database, ipfs, query]
+    depends_on:
+      postgres: { condition: service_healthy }
+      kubo: { condition: service_healthy }
+    mem_limit: 768m
+    stop_grace_period: 30s
+    healthcheck:
+      <<: *check
+      test: [CMD, nc, -z, 127.0.0.1, '8000']
+
+  postgres:
+    <<: *service
+    image: ${POSTGRES_IMAGE:?}
+    env_file: [{ path: env/postgres.env, format: raw }]
+    volumes: ['${STACK_ROOT}/data/postgres:/var/lib/postgresql']
+    tmpfs: [/tmp, '/run/postgresql:uid=999,gid=999']
+    networks: [database]
+    mem_limit: 256m
+    stop_grace_period: 60s
+    healthcheck:
+      <<: *check
+      test: [CMD, pg_isready, --quiet, --host=127.0.0.1, --username=graph, --dbname=graph]
+
+  gateway:
+    <<: *service
+    image: ${GATEWAY_IMAGE:?}
+    env_file: [{ path: env/gateway.env, format: raw }]
+    environment:
+      GRAPH_NODE_SUBGRAPH_URL: http://graph-node:8000/subgraphs/name/society
+      PORT: '8080'
+      NODE_OPTIONS: --max-old-space-size=64
+    ports: ['${GATEWAY_IP:?}:8080:8080'] # the firewall lets only the forum server in
+    networks: [query, outpost-graph]
+    mem_limit: 384m
+    healthcheck:
+      <<: *check
+      # Without a second node, which would need as much memory as the gateway itself
+      test: [CMD, bash, -c, "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '^ok' <&3"]
+
+  # Holds the compiled subgraph and fresh metadata, and never talks to other IPFS nodes. Older metadata comes from
+  # Filebase, see graph-node/entrypoint.sh.
+  kubo:
+    <<: *service
+    image: ${KUBO_IMAGE:?}
+    environment:
+      OUTPOST_ENV: ${OUTPOST_ENV}
+      GOMEMLIMIT: 150MiB
+    volumes: ['${STACK_ROOT}/data/kubo:/data/ipfs']
+    networks: [ipfs, add]
+    mem_limit: 192m
+    healthcheck:
+      <<: *check
+      test: [CMD, ipfs, --api=/ip4/127.0.0.1/tcp/5001, id]
+
+  # All that the web app sees of kubo: adding a small file.
+  kubo-proxy:
+    <<: *service
+    image: ${KUBO_PROXY_IMAGE:?}
+    networks: [add, outpost-graph] # not ipfs: graph-node's admin port has no password
+    mem_limit: 32m
+    healthcheck:
+      <<: *check
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:5002/healthz']
+
+networks:
+  default: # the way out, for the Ethereum RPC and the public IPFS gateway
+  database: { internal: true }
+  ipfs: { internal: true }
+  add: { internal: true }
+  query: { internal: true }
+  outpost-graph: { external: true }

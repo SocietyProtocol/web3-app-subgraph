@@ -70,6 +70,28 @@ const PERSISTED_DOCUMENTS = Object.freeze({
       }),
     }),
   }),
+  "BadgeDetails": Object.freeze({
+    sha256: "fa7a47e4dca8a309f75029324ca6d9934c8a0cce6ab4ebac3d544157810cd60d",
+    query: "query BadgeDetails($id: ID!) {\n  badge(id: $id) {\n    id\n    name\n    description\n    isOfficial\n    isCommunity\n    uri\n    hookAddress\n    imageUrl\n    metadata {\n      description\n      imageUrl\n    }\n    creatorAddress\n    createdBy {\n      id\n      name\n      bio\n      imageUrl\n      metadata {\n        name\n        bio\n        imageUrl\n      }\n    }\n    createdAt\n    holdersCount\n    profileUser {\n      name\n      metadata {\n        name\n      }\n    }\n    community {\n      id\n      name\n    }\n    holders(first: 1000) {\n      id\n      name\n      imageUrl\n      metadata {\n        name\n        imageUrl\n      }\n    }\n    managers(first: 1000) {\n      id\n      name\n      bio\n      imageUrl\n      metadata {\n        name\n        bio\n        imageUrl\n      }\n    }\n    minters {\n      id\n      name\n      profileUser {\n        name\n        metadata {\n          name\n        }\n      }\n      holders(first: 1000) {\n        id\n      }\n    }\n    burners {\n      id\n      name\n      profileUser {\n        name\n        metadata {\n          name\n        }\n      }\n      holders(first: 1000) {\n        id\n      }\n    }\n    transferers {\n      id\n      name\n      profileUser {\n        name\n        metadata {\n          name\n        }\n      }\n      holders(first: 1000) {\n        id\n      }\n    }\n  }\n}",
+    variablePolicy: Object.freeze({
+      maxPayloadBytes: 4096,
+      maxDepth: 4,
+      maxArrayLength: 0,
+      maxStringBytes: 128,
+      maxNumericValue: 10000000000,
+      maxNodes: 64,
+      maxObjectKeys: 16,
+      allowedKeys: Object.freeze([]),
+      variables: Object.freeze({
+      "id": Object.freeze({
+        type: "ID!",
+        required: true,
+        kind: "id",
+        maxStringBytes: 128,
+      }),
+      }),
+    }),
+  }),
   "Badges": Object.freeze({
     sha256: "a7bd965ee4de5ce7c137ae5729faa23e254a8d59e51ddefed2ea43096a00c2e6",
     query: "query Badges($first: Int!, $skip: Int!, $orderBy: Badge_orderBy!, $orderDirection: OrderDirection!, $where: Badge_filter) {\n  badges(\n    first: $first\n    skip: $skip\n    orderBy: $orderBy\n    orderDirection: $orderDirection\n    where: $where\n  ) {\n    id\n    name\n    description\n    isOfficial\n    isCommunity\n    uri\n    imageUrl\n    metadata {\n      description\n      imageUrl\n    }\n    creatorAddress\n    profileUser {\n      name\n      metadata {\n        name\n      }\n    }\n    community {\n      id\n      name\n    }\n    createdBy {\n      id\n      name\n      bio\n      imageUrl\n      metadata {\n        name\n        bio\n        imageUrl\n      }\n    }\n  }\n}",
