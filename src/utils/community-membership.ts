@@ -9,6 +9,7 @@ import {
   MemberJoinedActivity,
   MemberLeftActivity,
   MemberTransferredActivity,
+  User,
 } from "../../generated/schema";
 import { findOrCreateUser } from "../user";
 import { rebuildUserProtocolRoles } from "../protocol-roles";
@@ -73,6 +74,45 @@ export function upsertCommunityMembership(
   membership.save();
 }
 
+function recordMemberJoined(
+  userId: string,
+  communityId: string,
+  badgeId: string,
+  txHash: Bytes,
+  blockTimestamp: BigInt,
+  blockNumber: BigInt,
+  logIndex: string,
+): void {
+  const activityId = generateActivityId(txHash, logIndex, "member-join");
+  const activity = new MemberJoinedActivity(activityId);
+  activity.community = communityId;
+  activity.timestamp = blockTimestamp.plus(BigInt.fromI32(1)); // ensure ordering after the mint or transfer activity
+  activity.blockNumber = blockNumber;
+  activity.txHash = txHash;
+  activity.badge = badgeId;
+  activity.user = userId;
+  activity.save();
+
+  upsertCommunityMembership(userId, communityId, activityId);
+}
+
+function removeCommunityMembership(userId: string, communityId: string): void {
+  const membershipId = generateMembershipId(userId, communityId);
+  if (CommunityMembership.load(membershipId) != null) {
+    store.remove("CommunityMembership", membershipId);
+  }
+}
+
+function removeManagedCommunity(user: User, communityId: string): void {
+  const index = user.managedCommunities.indexOf(communityId);
+  if (index >= 0) {
+    const updatedCommunities = user.managedCommunities;
+    updatedCommunities.splice(index, 1);
+    user.managedCommunities = updatedCommunities;
+    user.save();
+  }
+}
+
 export function mint(
   badgeId: BigInt,
   userId: Address,
@@ -82,6 +122,11 @@ export function mint(
   blockNumber: BigInt,
   logIndex: string,
 ): void {
+  // ERC-1155 allows amount 0: no balance changes.
+  if (value.isZero()) {
+    return;
+  }
+
   const badge = Badge.load(badgeId.toString());
   const user = findOrCreateUser(userId.toHexString());
 
@@ -143,21 +188,15 @@ export function mint(
         community.memberCount = community.memberCount.plus(BigInt.fromI32(1));
         community.save();
 
-        const joinActivityId = generateActivityId(
+        recordMemberJoined(
+          user.id,
+          community.id,
+          badge.id,
           txHash,
+          blockTimestamp,
+          blockNumber,
           logIndex,
-          "member-join",
         );
-        const joinActivity = new MemberJoinedActivity(joinActivityId);
-        joinActivity.community = community.id;
-        joinActivity.timestamp = blockTimestamp.plus(BigInt.fromI32(1)); // ensure ordering after mint activity
-        joinActivity.blockNumber = blockNumber;
-        joinActivity.txHash = txHash;
-        joinActivity.badge = badge.id;
-        joinActivity.user = user.id;
-        joinActivity.save();
-
-        upsertCommunityMembership(user.id, community.id, joinActivityId);
       }
     }
   }
@@ -173,6 +212,11 @@ export function burn(
   blockNumber: BigInt,
   logIndex: string,
 ): void {
+  // ERC-1155 allows amount 0: no balance changes.
+  if (value.isZero()) {
+    return;
+  }
+
   const badge = Badge.load(badgeId.toString());
   const user = findOrCreateUser(userId.toHexString());
 
@@ -214,7 +258,9 @@ export function burn(
         burnActivity.user = user.id;
         burnActivity.save();
 
-        if (
+        if (badge.id == community.managerBadge) {
+          removeManagedCommunity(user, community.id);
+        } else if (
           community.memberBadge != null &&
           badge.id == community.memberBadge
         ) {
@@ -244,10 +290,7 @@ export function burn(
             activity.user = user.id;
             activity.save();
 
-            const membershipId = generateMembershipId(user.id, community.id);
-            if (CommunityMembership.load(membershipId) != null) {
-              store.remove("CommunityMembership", membershipId);
-            }
+            removeCommunityMembership(user.id, community.id);
           }
         }
       }
@@ -266,6 +309,11 @@ export function transfer(
   blockNumber: BigInt,
   logIndex: string,
 ): void {
+  // Amount 0 or a transfer to oneself: no balance changes.
+  if (value.isZero() || fromUserId.equals(toUserId)) {
+    return;
+  }
+
   const badge = Badge.load(badgeId.toString());
   const fromUser = findOrCreateUser(fromUserId.toHexString());
   const toUser = findOrCreateUser(toUserId.toHexString());
@@ -304,13 +352,9 @@ export function transfer(
     const community = Community.load(badge.community!);
 
     if (community != null && badge.id == community.managerBadge) {
-      // Manager badge transfer → change community manager
-      const oldManagerIndex = fromUser.managedCommunities.indexOf(community.id);
-      if (oldManagerIndex >= 0) {
-        const updatedCommunities = fromUser.managedCommunities;
-        updatedCommunities.splice(oldManagerIndex, 1);
-        fromUser.managedCommunities = updatedCommunities;
-        fromUser.save();
+      // Every holder of the manager badge manages the community
+      if (!fromStillHolds) {
+        removeManagedCommunity(fromUser, community.id);
       }
 
       if (!toUser.managedCommunities.includes(community.id)) {
@@ -320,24 +364,33 @@ export function transfer(
         toUser.save();
       }
 
-      community.managerAddress = toUserId.toHexString();
-      community.manager = toUserId.toHexString();
-      community.save();
+      // The recorded manager changes only when they no longer hold the badge
+      if (
+        !stillHoldsBadge(
+          contract,
+          Address.fromString(community.managerAddress),
+          badgeId,
+        )
+      ) {
+        community.managerAddress = toUserId.toHexString();
+        community.manager = toUserId.toHexString();
+        community.save();
 
-      const activityId = generateActivityId(
-        txHash,
-        logIndex,
-        "manager-changed",
-      );
-      const activity = new ManagerChangedActivity(activityId);
-      activity.community = community.id;
-      activity.timestamp = blockTimestamp;
-      activity.blockNumber = blockNumber;
-      activity.txHash = txHash;
-      activity.badge = badge.id;
-      activity.fromManager = fromUserId.toHexString();
-      activity.toManager = toUserId.toHexString();
-      activity.save();
+        const activityId = generateActivityId(
+          txHash,
+          logIndex,
+          "manager-changed",
+        );
+        const activity = new ManagerChangedActivity(activityId);
+        activity.community = community.id;
+        activity.timestamp = blockTimestamp;
+        activity.blockNumber = blockNumber;
+        activity.txHash = txHash;
+        activity.badge = badge.id;
+        activity.fromManager = fromUserId.toHexString();
+        activity.toManager = toUserId.toHexString();
+        activity.save();
+      }
     } else if (
       community != null &&
       community.memberBadge != null &&
@@ -350,6 +403,7 @@ export function transfer(
         fromCommunities.splice(fromIndex, 1);
         fromUser.communities = fromCommunities;
         fromUser.save();
+        removeCommunityMembership(fromUser.id, community.id);
         community.memberCount = community.memberCount.minus(BigInt.fromI32(1));
         community.save();
       }
@@ -376,6 +430,16 @@ export function transfer(
         activity.fromUser = fromUserId.toHexString();
         activity.toUser = toUserId.toHexString();
         activity.save();
+
+        recordMemberJoined(
+          toUser.id,
+          community.id,
+          badge.id,
+          txHash,
+          blockTimestamp,
+          blockNumber,
+          logIndex,
+        );
       }
     }
   }
