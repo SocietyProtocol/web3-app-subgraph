@@ -51,7 +51,10 @@ else
       [[ -z $RELEASE ]] || break
       sleep 30
     done
-    [[ -n $RELEASE ]] || { echo 'Nothing with exactly these files ran on staging. Merge them into staging first, then run this again.' >&2; exit 1; }
+    [[ -n $RELEASE ]] || {
+      echo 'No release with exactly these files ran on staging. When its deploy is green there: Actions > Run workflow, on main.' >&2
+      exit 1
+    }
   fi
   [[ $RELEASE =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'A release looks like sha256:…' >&2; exit 2; }
   [[ $(in_store "on-staging-${RELEASE#sha256:}") == "$RELEASE" ]] || { echo 'This release never ran on staging.' >&2; exit 1; }
