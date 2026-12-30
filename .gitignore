@@ -43,3 +43,6 @@ tests/.latest.json
 
 subgraph.yaml
 
+
+# Written by .github/scripts/stack-deploy.sh
+infra/stack/images.env

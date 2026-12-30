@@ -1,0 +1,11 @@
+.git
+.github
+node_modules
+build
+generated
+subgraph.yaml
+**/.env*
+tests
+data
+infra
+!infra/stack/kubo

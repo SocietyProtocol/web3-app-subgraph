@@ -1,0 +1,25 @@
+# Added to compose.yml by test.sh: a chain of its own, throwaway volumes and no fixed address.
+services:
+  chain:
+    image: ghcr.io/foundry-rs/foundry:stable@sha256:043752653d5be351c71709091b3db97c4421c907eb40ea294195e7f532aadf46
+    entrypoint: [anvil, --host, 0.0.0.0, --chain-id, '11155111', --number, '9860900', --quiet]
+    healthcheck: { test: [CMD, cast, block-number], interval: 2s, retries: 30 }
+  graph-node:
+    volumes: !override ['usage:/disk:ro']
+    environment:
+      ETHEREUM_RPC_URL: 'http://chain:8545'
+      PATH: /tmp/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin # test.sh puts a stand-in there
+    tmpfs: !override ['/tmp:exec']
+    depends_on: { chain: { condition: service_healthy } }
+  postgres:
+    volumes: !override ['postgres:/var/lib/postgresql']
+  kubo:
+    volumes: !override ['kubo:/data/ipfs']
+  gateway:
+    ports: !override []
+volumes:
+  usage:
+  postgres:
+  kubo:
+networks:
+  outpost-graph: !override {}
