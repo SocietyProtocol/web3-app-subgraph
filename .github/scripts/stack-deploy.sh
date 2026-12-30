@@ -1,7 +1,7 @@
 #!/bin/bash
 # Deploys infra/stack. On staging it pushes the images graph-<service>:build and a release image that names their
-# digests. On production it takes a release that ran on staging. Needs OUTPOST_ENV, AWS_REGION, AWS_ACCOUNT_ID and, for
-# production, RELEASE (sha256:…).
+# digests. On production it takes the release that ran on staging with exactly the files of this commit, or the one in
+# RELEASE (sha256:…). Needs OUTPOST_ENV, AWS_REGION and AWS_ACCOUNT_ID.
 set -euo pipefail
 cd "$(dirname "$0")/../../infra/stack"
 : "${AWS_REGION:?}" "${AWS_ACCOUNT_ID:?}"
@@ -16,6 +16,18 @@ export AWS_WEB_IDENTITY_TOKEN_FILE
 curl --fail --silent --show-error --header "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
   "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq --raw-output --exit-status .value > "$AWS_WEB_IDENTITY_TOKEN_FILE"
 aws ecr get-login-password | docker login --username AWS --password-stdin "${registry%%/*}" > /dev/null
+
+files=files-$(git rev-parse 'HEAD^{tree}') # the same for a merge that changes nothing
+in_store() { # in_store <tag>: the release with this mark, or nothing
+  local answer
+  if answer=$(aws ecr describe-images --repository-name outpost/graph/release --image-ids "imageTag=$1" \
+    --query 'imageDetails[0].imageDigest' --output text 2>&1); then
+    echo "$answer"
+  elif [[ $answer != *ImageNotFoundException* ]]; then
+    echo "$answer" >&2
+    return 1
+  fi
+}
 
 if [[ $OUTPOST_ENV == staging ]]; then
   tag=${GITHUB_SHA::12}-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT # a tag cannot be used twice
@@ -33,10 +45,19 @@ if [[ $OUTPOST_ENV == staging ]]; then
   RELEASE=$(push graph-release:build release)
   RELEASE=${RELEASE#*@}
 else
-  [[ ${RELEASE:-} =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Give a release from a green staging run (sha256:…).' >&2; exit 2; }
-  found=$(aws ecr describe-images --repository-name outpost/graph/release --image-ids "imageTag=on-staging-${RELEASE#sha256:}" \
-    --query 'imageDetails[0].imageDigest' --output text) || true
-  [[ $found == "$RELEASE" ]] || { echo 'This release never ran on staging.' >&2; exit 1; }
+  if [[ -z ${RELEASE:-} ]]; then
+    for _ in {1..40}; do # its deploy to staging may still be running
+      RELEASE=$(in_store "$files")
+      [[ -z $RELEASE ]] || break
+      sleep 30
+    done
+    [[ -n $RELEASE ]] || {
+      echo 'No release with exactly these files ran on staging. When its deploy is green there: Actions > Run workflow, on main.' >&2
+      exit 1
+    }
+  fi
+  [[ $RELEASE =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'A release looks like sha256:…' >&2; exit 2; }
+  [[ $(in_store "on-staging-${RELEASE#sha256:}") == "$RELEASE" ]] || { echo 'This release never ran on staging.' >&2; exit 1; }
 fi
 
 read -r id state < <(aws ec2 describe-instances --query 'Reservations[].Instances[].[InstanceId, State.Name]' --output text \
@@ -66,11 +87,16 @@ aws ssm get-command-invocation --command-id "$command" --instance-id "$id" \
   --query '[StandardOutputContent, StandardErrorContent]' --output json | jq -r '.[] | rtrimstr("\n") | split("\n") | last // empty'
 [[ $status == Success ]] || { echo "Deploy ended with: $status. The full answer is in AWS, under Run Command." >&2; exit 1; }
 
-# Marks in the image store: "live-…" keeps the images from being tidied away, "on-staging-…" allows them on production.
+# Marks in the image store: "live-…" keeps the images from being tidied away, "on-staging-…" allows them on production,
+# "files-…" finds the release for a push to main.
 mark() { docker buildx imagetools create --prefer-index=false --tag "${1%@*}:$2" "$1" > /dev/null 2>&1 || { echo "Could not mark $1" >&2; exit 1; }; }
 box=$(docker create --quiet "$registry/release@$RELEASE" none)
 for image in $(docker cp "$box:/images.env" - | tar --extract --to-stdout | cut -d= -f2) "$registry/release@$RELEASE"; do
   mark "$image" "live-$OUTPOST_ENV"
 done
-[[ $OUTPOST_ENV != staging ]] || mark "$registry/release@$RELEASE" "on-staging-${RELEASE#sha256:}"
+if [[ $OUTPOST_ENV == staging ]]; then
+  mark "$registry/release@$RELEASE" "on-staging-${RELEASE#sha256:}"
+  # A mark cannot move. A second run with the same files keeps the first release, which ran on staging too.
+  [[ -n $(in_store "$files") ]] || mark "$registry/release@$RELEASE" "$files"
+fi
 echo "On $OUTPOST_ENV: \`$RELEASE\`" >> "$GITHUB_STEP_SUMMARY"

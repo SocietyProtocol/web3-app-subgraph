@@ -1,14 +1,16 @@
 name: Deploy to the app server
 
-# By hand only: Actions > Deploy to the app server > Run workflow.
+# Starts with every push, or by hand: Actions > Deploy to the app server > Run workflow.
 #   Branch staging: tests and builds everything and puts it on staging.
-#   Branch main: puts a release on production that ran on staging, without building anything.
+#   Branch main: puts the release on production that ran on staging with exactly these files, without building anything.
 # What has to be set up first: infra/stack/README.md
 on:
+  push:
+    branches: [main, staging]
   workflow_dispatch:
     inputs:
       release:
-        description: Only on main. The release to deploy (sha256:…, from the summary of a green staging run)
+        description: Only on main, to go back. Another release that ran on staging (sha256:…, from the summary of its run)
         required: false
         type: string
 
