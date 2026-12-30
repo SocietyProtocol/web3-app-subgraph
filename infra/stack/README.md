@@ -1,8 +1,8 @@
 # The graph on a small server
 
 graph-node, its own PostgreSQL, the query gateway and an IPFS node that is not connected to any other, for a server
-with 2 GB of memory that also runs the web app. The files outside this folder (`docker-compose.yml`,
-`deploy-aws.yml`, `infra/graph-node`) belong to other setups and know nothing of it.
+with 2 GB of memory that also runs the web app. `docker-compose.yml` and `infra/graph-node` outside this folder belong
+to other setups and know nothing of it.
 
 | Service | Memory | What it does | Who reaches it |
 | :-- | --: | :-- | :-- |
@@ -37,8 +37,10 @@ took 15 minutes and a database of 254 MB in a test on a laptop.
 
 ## Deploying
 
-Actions > **Deploy to the app server** > Run workflow. On the branch `staging` it tests and builds everything, puts it on
-staging and shows a release (`sha256:…`). On `main` it puts such a release on production. Variables of the repo:
+Every push deploys. On the branch `staging` it tests and builds everything, puts it on staging and shows a release
+(`sha256:…`). On `main` it puts the release on production that ran on staging with exactly the same files, and fails if
+there is none. To repeat a deploy, or to go back to an older release: Actions > **Deploy to the app server** > Run
+workflow. Variables of the repo:
 `AWS_REGION` and `AWS_ACCOUNT_ID`. The role `outpost-<environment>-graph-deploy` accepts only this workflow.
 
 A release is one small image with `compose.yml`, `settings.txt`, the hooks `before-deploy.sh` and `check.sh`, and
