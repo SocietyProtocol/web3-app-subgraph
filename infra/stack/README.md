@@ -66,6 +66,15 @@ The kubo image contains the compiled subgraph for both networks. Production take
    `current` answers queries, `pending` is the next one. If the pending one says `Health | failed`, the old one stays.
    Read the log, repair the mapping and deploy again.
 
+**Where the first index starts:** at the `startBlock` of each contract in `networks.json`. They are compiled into the
+kubo image, so there is nothing to set on the server, and a server with an empty database reads the same blocks as any other.
+Do not use `yarn build:staging` for this stack: it starts at the newest block and leaves out everything before. For a
+new contract, put the block of its creation there. The addresses and blocks in a built image:
+
+```sh
+docker run --rm --entrypoint sh graph-kubo:build -c 'cd /subgraph/production; grep -E "address:|startBlock:" "files/$(cat id)"'
+```
+
 **Way back:** deploy the release from before. graph-node keeps a replaced version for two weeks, so it takes over at once
 and reads the blocks it missed. After two weeks it is indexed from the start, and the present version answers meanwhile.
 
