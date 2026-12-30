@@ -15,7 +15,8 @@ with 2 GB of memory that also runs the web app. The files outside this folder (`
 These are limits, and with those of the web app (640 MB, its tunnel 96 MB) they add up to more than 2 GB. What was
 really used in tests is about 2 GB, if every one is at its worst at the same moment: then the server swaps a little. The
 most each one used, with up to 100 queries at a time for pages of 1,000 members who all have a bio of 500 characters,
-the longest the app accepts. The web app was measured on its own, with 24 pages and 20 large pictures at a time:
+the longest the app accepts. The web app was measured on its own, with 24 pages and 20 large pictures at a time. Whole
+pages took the most, 532 MB; with half of them opened by a click inside the app it was 509 MB:
 
 | graph-node | postgres | gateway (its limit) | kubo and kubo-proxy | web app | its tunnel (its limit) | the system (estimate) | Sum |
 | --: | --: | --: | --: | --: | --: | --: | --: |
