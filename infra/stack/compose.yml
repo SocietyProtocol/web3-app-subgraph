@@ -30,6 +30,9 @@ services:
       OUTPOST_ENV: ${OUTPOST_ENV:?}
       # Keep about 250 blocks. Without this every block since the first start stays in the database, about 3 GB a day.
       GRAPH_ETHEREUM_CLEANUP_BLOCKS: 'true'
+      # Blocks per request. RPCs without an access key refuse more than 1,000 to 2,000, and graph-node then repeats the
+      # same request for minutes before it asks for less. The default is 2000.
+      GRAPH_ETHEREUM_MAX_BLOCK_RANGE_SIZE: '1000'
       # The schema has a full text search, and graph-node refuses it without this.
       GRAPH_ALLOW_NON_DETERMINISTIC_FULLTEXT_SEARCH: 'true'
       # A new version of the subgraph answers queries only once it has caught up. Until then the old one does.

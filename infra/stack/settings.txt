@@ -2,7 +2,7 @@
 # The same password twice: the database sets it at its first start, graph-node signs in with it. Letters and digits only.
 graph-node/POSTGRES_PASSWORD
 postgres/POSTGRES_PASSWORD
-# Mainnet for production, Sepolia for staging. It must have old state (archive) and allow eth_getLogs over 2000 blocks.
+# Mainnet for production, Sepolia for staging. It must have old state (archive) and allow eth_getLogs over 1000 blocks.
 graph-node/ETHEREUM_RPC_URL
 # At least 32 characters. The web app and the forum send it. The second one is for changing it without an outage.
 gateway/GRAPH_QUERY_GATEWAY_TOKEN
