@@ -1,0 +1,18 @@
+# entrypoint.sh puts mainnet or sepolia in place of NETWORK. graph-node fills in the ${…} itself.
+[store.primary]
+connection = "postgresql://graph:${POSTGRES_PASSWORD}@postgres/graph"
+pool_size = 10
+
+[chains]
+ingestor = "default"
+
+[chains.NETWORK]
+shard = "primary"
+# Milliseconds. A block comes every 12 seconds; asking every second, the default, costs six times as much.
+polling_interval = 6000
+provider = [{ label = "rpc", url = "${ETHEREUM_RPC_URL}", features = ["archive"] }]
+
+[deployment]
+[[deployment.rule]]
+shard = "primary"
+indexers = ["default"]

@@ -189,6 +189,11 @@ The manifest is generated and ignored locally; inspect it before every AWS
 deployment and record its SHA-256 (`shasum -a 256 subgraph.yaml`) with the deploy
 job evidence.
 
+## A small server of its own
+
+`infra/stack/` has everything for a server with 2 GB of memory, with a deployment that also hands over the subgraph:
+see [infra/stack/README.md](infra/stack/README.md). It is separate from the deployment below.
+
 ## AWS deploy job requirements
 
 Run the deploy on the AWS outpost, in the production Docker network. Its command sequence is:

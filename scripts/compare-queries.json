@@ -1,0 +1,16 @@
+[
+  { "operation": "Badges", "variables": { "orderBy": "id", "orderDirection": "asc" }, "paged": true },
+  { "operation": "Badges", "variables": { "orderBy": "holdersCount", "orderDirection": "desc", "where": { "isOfficial": true } }, "paged": true },
+  { "operation": "Badges", "variables": { "orderBy": "createdAt", "orderDirection": "desc", "where": { "name_contains_nocase": "a" } }, "paged": true },
+  { "operation": "Users", "variables": { "orderBy": "name", "orderDirection": "asc" }, "paged": true },
+  { "operation": "Users", "variables": { "orderBy": "profile__createdAt", "orderDirection": "desc", "where": { "profile_not": null } }, "paged": true },
+  { "operation": "Communities", "variables": { "orderBy": "createdAt", "orderDirection": "asc" }, "paged": true },
+  { "operation": "Communities", "variables": { "orderBy": "memberCount", "orderDirection": "desc" }, "paged": true },
+  { "operation": "Badge", "variables": { "id": "$id" }, "forEach": "Badges" },
+  { "operation": "User", "variables": { "id": "$id" }, "forEach": "Users" },
+  { "operation": "LockTransactions", "variables": { "user": "$id" }, "forEach": "Users" },
+  { "operation": "Community", "variables": { "id": "$id" }, "forEach": "Communities" },
+  { "operation": "CommunityActivities", "variables": { "communityId": "$id" }, "forEach": "Communities", "paged": true },
+  { "operation": "CommunityMembers", "variables": { "orderBy": "joinActivity__timestamp", "orderDirection": "asc", "where": { "community_": { "id": "$id" } } }, "forEach": "Communities", "paged": true },
+  { "operation": "Auction", "variables": { "id": "$id" }, "forEach": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"] }
+]

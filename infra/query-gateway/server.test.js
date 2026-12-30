@@ -385,6 +385,23 @@ test("accepts the new Badge document and refuses the one before createdBy", asyn
   assert.equal(forwarded.length, 1);
 });
 
+test("BadgeDetails is Badge without the bios of the holders, and both are accepted", async () => {
+  const withoutHolderBios = query("Badge")
+    .replace("query Badge(", "query BadgeDetails(")
+    .replace(/(\n {4}holders\(first: 1000\) \{\n {6}id\n {6}name)\n {6}bio(\n {6}imageUrl\n {6}metadata \{\n {8}name)\n {8}bio/, "$1$2");
+  assert.equal(query("BadgeDetails"), withoutHolderBios);
+  assert.deepEqual(PERSISTED_DOCUMENTS.BadgeDetails.variablePolicy, PERSISTED_DOCUMENTS.Badge.variablePolicy);
+
+  const baseUrl = await makeGateway((_request, response) => response.end(JSON.stringify({ data: { badge: null } })));
+  for (const name of ["Badge", "BadgeDetails"]) {
+    const result = await request(baseUrl, {
+      headers: { "content-type": "application/json" },
+      body: graphBody(name, { id: "91" }),
+    });
+    assert.equal(result.status, 200, name);
+  }
+});
+
 test("still rejects CommunityMembers filters beyond the search shape", async () => {
   const baseUrl = await makeGateway((_request, response) =>
     response.end(JSON.stringify({ data: { communityMemberships: [] } })),
@@ -467,6 +484,7 @@ async function askWithMetadata(name, variables, file, imageUrl) {
 const PAGE = { first: 10, skip: 0, orderDirection: "asc" };
 const PICTURE_QUERIES = {
   Badge: { id: "17" },
+  BadgeDetails: { id: "17" },
   Badges: { ...PAGE, orderBy: "id" },
   Communities: { ...PAGE, orderBy: "createdAt" },
   Community: { id: "17" },
@@ -812,6 +830,13 @@ test("validates tokens, production upstream policy, and canonicalization", () =>
       NODE_ENV: "production",
       GRAPH_NODE_SUBGRAPH_URL:
         "http://staging-graph-node:8000/subgraphs/name/society-sepolia",
+    }),
+  );
+  assert.doesNotThrow(() =>
+    readConfig({
+      ...base,
+      NODE_ENV: "production",
+      GRAPH_NODE_SUBGRAPH_URL: "http://graph-node:8000/subgraphs/name/society",
     }),
   );
   assert.throws(
