@@ -14,12 +14,16 @@ x-service: &service
     driver: local
     options: { max-size: 10m, max-file: '5' }
 
+# Seconds a deploy waits for all services together before it goes back to the previous release.
+x-start-limit: 300
+
+# Every check starts a program in the container. So they are frequent only until the service answers for the first time.
 x-check: &check
-  interval: 15s
+  interval: 5m
   timeout: 5s
-  retries: 4
-  start_period: 90s
-  start_interval: 2s
+  retries: 3
+  start_period: 300s
+  start_interval: 3s
 
 services:
   graph-node:

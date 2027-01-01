@@ -3,7 +3,7 @@ services:
   chain:
     image: ghcr.io/foundry-rs/foundry:stable@sha256:043752653d5be351c71709091b3db97c4421c907eb40ea294195e7f532aadf46
     entrypoint: [anvil, --host, 0.0.0.0, --chain-id, '11155111', --number, '9860900', --quiet]
-    healthcheck: { test: [CMD, cast, block-number], interval: 2s, retries: 30 }
+    healthcheck: { test: [CMD, cast, block-number], interval: 5m, retries: 3, start_period: 60s, start_interval: 3s }
   graph-node:
     volumes: !override ['usage:/disk:ro']
     environment:

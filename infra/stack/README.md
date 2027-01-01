@@ -52,6 +52,10 @@ sudo outpost-compose graph ps
 sudo outpost-compose graph logs --tail 50 graph-node
 ```
 
+All services together have 300 seconds to start (`x-start-limit` in `compose.yml`), or the server goes back to the release
+from before. Docker checks a service every 3 seconds until it answers for the first time, then every 5 minutes. So one
+that hangs is found and restarted within about 25 minutes, and one that stops at once.
+
 ## A new version of the subgraph
 
 The kubo image contains the compiled subgraph for both networks. Production takes mainnet, staging Sepolia.
@@ -98,8 +102,8 @@ A_URL=http://127.0.0.1:8081/graphql B_URL=http://127.0.0.1:8082/graphql node scr
 graph-node keeps only about 250 blocks (`GRAPH_ETHEREUM_CLEANUP_BLOCKS`). Its documentation calls that a setting for
 development, because blocks may have to be fetched twice. For one subgraph on one chain that does no harm. But the blocks
 pile up again, about 3 GB a day, while a version of the subgraph is stuck without having failed. So `entrypoint.sh`
-stops graph-node when its disk is 85 % full, and starts it again below 75 %. Meanwhile queries fail and the container is
-unhealthy, which raises the alarm. The database and the rest of the server go on. To make room:
+stops graph-node when its disk is 85 % full, and starts it again below 75 %. Meanwhile queries fail. The alarm for a full
+disk comes before that, above 80 %. The database and the rest of the server go on. To make room:
 
 ```sh
 sudo outpost-compose graph exec graph-node graphman info --used --status society # what is stuck?
