@@ -22,7 +22,7 @@ x-check: &check
   interval: 5m
   timeout: 5s
   retries: 3
-  start_period: 300s
+  start_period: 6m
   start_interval: 3s
 
 services:

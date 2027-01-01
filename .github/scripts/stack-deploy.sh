@@ -16,8 +16,8 @@ export AWS_WEB_IDENTITY_TOKEN_FILE
 sign_in() {
   rm -rf ~/.aws/cli/cache # or it goes on with the hour that has already begun
   curl --fail --silent --show-error --retry 5 --retry-all-errors --header "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-    "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq --raw-output --exit-status .value > "$AWS_WEB_IDENTITY_TOKEN_FILE"
-  signed_in=$SECONDS
+    "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq --raw-output --exit-status .value > "$AWS_WEB_IDENTITY_TOKEN_FILE" &&
+    signed_in=$SECONDS
 }
 sign_in
 aws ecr get-login-password | docker login --username AWS --password-stdin "${registry%%/*}" > /dev/null
@@ -79,18 +79,18 @@ for _ in {1..60}; do
 done
 [[ $online == Online ]] || { echo "The server $server does not answer" >&2; exit 1; }
 
-command=$(aws ssm send-command --document-name "outpost-$OUTPOST_ENV-graph-deploy" --instance-ids "$id" \
+command=$(aws ssm send-command --document-name "outpost-$OUTPOST_ENV-graph-deploy" --instance-ids "$id" --timeout-seconds 300 \
   --parameters "release=$RELEASE" --query Command.CommandId --output text)
 status=Pending failures=0 error=$(mktemp)
-end=$((SECONDS + 80 * 60)) # the server itself gives up before that
+end=$((SECONDS + 85 * 60)) # the server itself gives up before that
 while ((SECONDS < end)); do
   sleep 5
-  ((SECONDS - signed_in < 45 * 60)) || sign_in
+  ((SECONDS - signed_in < 45 * 60)) || sign_in || true
   if answer=$(aws ssm get-command-invocation --command-id "$command" --instance-id "$id" --query Status --output text 2> "$error"); then
     status=$answer failures=0
-    [[ $status =~ ^(Pending|InProgress|Delayed)$ ]] || break
+    [[ $status =~ ^(Pending|InProgress|Delayed|Cancelling)$ ]] || break
   elif ((++failures == 10)); then
-    sign_in
+    sign_in || true
   elif ((failures > 12)); then
     sed "s/$id/the server/g" "$error" >&2
     echo 'AWS does not say how the deploy goes. It may still be running: see Run Command in AWS.' >&2
