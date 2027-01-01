@@ -1,7 +1,7 @@
 name: Deploy to the app server
 
 # Starts with every push, or by hand: Actions > Deploy to the app server > Run workflow.
-#   Branch staging: tests and builds everything and puts it on staging.
+#   Branch staging: builds and tests everything at the same time. Only if all of it passes, it goes to staging.
 #   Branch main: puts the release on production that ran on staging with exactly these files, without building anything.
 # What has to be set up first: infra/stack/README.md
 on:
@@ -34,7 +34,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    needs: [mappings]
+    needs: [mappings, gateway, images]
     steps:
       - name: Is this still the newest commit?
         shell: bash # the default one overlooks a failure before the pipe
@@ -44,14 +44,65 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build
-        run: .github/scripts/stack-build.sh
-      - name: Test
-        run: infra/stack/test.sh
+      - parallel:
+          - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+            with:
+              name: images
+              path: ${{ runner.temp }}
+          # Docker then knows their layers by the addresses they have in every registry, and does not pack and push them anew.
+          - name: Pull the base images
+            shell: bash
+            run: |
+              grep -rhoE '[^ =]+:[^ ]+@sha256:[0-9a-f]{64}' .github/scripts/stack-build.sh infra/stack/*/Dockerfile | sort -u |
+                xargs -P 8 -n 1 docker pull --quiet --platform linux/amd64
+      - name: Load the tested images
+        shell: bash
+        run: zstd -dc "$RUNNER_TEMP/images.tar.zst" | docker load
       - name: Push and deploy
         run: .github/scripts/stack-deploy.sh
         env:
           OUTPOST_ENV: staging
+
+  gateway:
+    if: github.ref == 'refs/heads/staging'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the gateway
+        run: npm ci --no-audit --no-fund --silent && npm test --silent
+        working-directory: infra/query-gateway
+      - name: Test the comparison of two gateways
+        run: node --test scripts/compare-endpoints.test.js
+
+  # Builds and tests without any access to AWS. The job staging gets exactly these images, as a file.
+  images:
+    if: github.ref == 'refs/heads/staging'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: .github/scripts/stack-build.sh
+      - parallel:
+          - name: Test the script around graph-node
+            run: infra/stack/graph-node/entrypoint.test.sh
+          - name: Test the whole stack
+            run: infra/stack/test.sh
+          - name: Save the images
+            shell: bash
+            run: docker save graph-{graph-node,postgres,gateway,kubo,kubo-proxy}:build | zstd -T0 -1 -o "$RUNNER_TEMP/images.tar.zst"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images
+          path: ${{ runner.temp }}/images.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
 
   production:
     # Not a re-run: for AWS that still comes from whoever started the first one, but others can click it too.

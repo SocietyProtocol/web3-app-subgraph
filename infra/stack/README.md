@@ -146,7 +146,9 @@ the switch: names and pictures are then missing until Filebase answers again, or
 ## Testing
 
 ```sh
-.github/scripts/stack-build.sh && infra/stack/test.sh
+.github/scripts/stack-build.sh && infra/stack/graph-node/entrypoint.test.sh && infra/stack/test.sh
 ```
 
-This starts everything against an empty local chain. graph-node exists only for x86, so on an ARM Mac it is emulated.
+The second one tests the script around graph-node. The third starts everything against an empty local chain. graph-node
+exists only for x86, so on an ARM Mac it is emulated. The tests of the gateway (`npm test` there) and of the mappings
+(`yarn test`) need no images.
