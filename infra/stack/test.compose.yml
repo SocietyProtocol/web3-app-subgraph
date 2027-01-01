@@ -8,6 +8,7 @@ services:
     volumes: !override ['usage:/disk:ro']
     environment:
       ETHEREUM_RPC_URL: 'http://chain:8545'
+      GRAPH_ETHEREUM_GENESIS_BLOCK_NUMBER: '9860900' # where the chain above begins, or graph-node looks 30 seconds for block 0
       PATH: /tmp/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin # test.sh puts a stand-in there
     tmpfs: !override ['/tmp:exec']
     depends_on: { chain: { condition: service_healthy } }
