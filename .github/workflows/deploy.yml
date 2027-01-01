@@ -59,7 +59,8 @@ jobs:
             shell: bash
             run: |
               grep -rhoE '[^ =]+:[^ ]+@sha256:[0-9a-f]{64}' .github/scripts/stack-build.sh infra/stack/*/Dockerfile | sort -u |
-                xargs -P 8 -n 1 docker pull --quiet --platform linux/amd64
+                xargs -P 8 -n 1 docker pull --quiet --platform linux/amd64 ||
+                echo "::warning::Not all base images could be pulled. The push only takes longer."
       - name: Load the tested images
         shell: bash
         run: zstd -dc "$RUNNER_TEMP/images.tar.zst" | docker load
