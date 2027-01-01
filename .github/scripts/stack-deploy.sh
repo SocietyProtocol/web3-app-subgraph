@@ -13,8 +13,13 @@ registry=$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/outpost/graph
 export AWS_ROLE_ARN=arn:aws:iam::$AWS_ACCOUNT_ID:role/outpost-$OUTPOST_ENV-graph-deploy
 AWS_WEB_IDENTITY_TOKEN_FILE=$(mktemp)
 export AWS_WEB_IDENTITY_TOKEN_FILE
-curl --fail --silent --show-error --header "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-  "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq --raw-output --exit-status .value > "$AWS_WEB_IDENTITY_TOKEN_FILE"
+sign_in() {
+  rm -rf ~/.aws/cli/cache # or it goes on with the hour that has already begun
+  curl --fail --silent --show-error --retry 5 --retry-all-errors --header "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+    "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq --raw-output --exit-status .value > "$AWS_WEB_IDENTITY_TOKEN_FILE"
+  signed_in=$SECONDS
+}
+sign_in
 aws ecr get-login-password | docker login --username AWS --password-stdin "${registry%%/*}" > /dev/null
 
 files=files-$(git rev-parse 'HEAD^{tree}') # the same for a merge that changes nothing
@@ -76,11 +81,21 @@ done
 
 command=$(aws ssm send-command --document-name "outpost-$OUTPOST_ENV-graph-deploy" --instance-ids "$id" \
   --parameters "release=$RELEASE" --query Command.CommandId --output text)
-status=Pending
-for _ in {1..360}; do
+status=Pending failures=0 error=$(mktemp)
+end=$((SECONDS + 80 * 60)) # the server itself gives up before that
+while ((SECONDS < end)); do
   sleep 5
-  status=$(aws ssm get-command-invocation --command-id "$command" --instance-id "$id" --query Status --output text 2> /dev/null || echo Pending)
-  [[ $status =~ ^(Pending|InProgress|Delayed)$ ]] || break
+  ((SECONDS - signed_in < 45 * 60)) || sign_in
+  if answer=$(aws ssm get-command-invocation --command-id "$command" --instance-id "$id" --query Status --output text 2> "$error"); then
+    status=$answer failures=0
+    [[ $status =~ ^(Pending|InProgress|Delayed)$ ]] || break
+  elif ((++failures == 10)); then
+    sign_in
+  elif ((failures > 12)); then
+    sed "s/$id/the server/g" "$error" >&2
+    echo 'AWS does not say how the deploy goes. It may still be running: see Run Command in AWS.' >&2
+    exit 1
+  fi
 done
 # Anyone can read this log, so it shows only the last line of the server's answer.
 aws ssm get-command-invocation --command-id "$command" --instance-id "$id" \
