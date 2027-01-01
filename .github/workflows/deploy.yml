@@ -27,8 +27,7 @@ env:
 
 jobs:
   staging:
-    # Not a re-run, which would put an old commit back. Run workflow takes the newest one.
-    if: github.ref == 'refs/heads/staging' && github.run_attempt == 1
+    if: github.ref == 'refs/heads/staging'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -36,6 +35,12 @@ jobs:
       id-token: write
     needs: [mappings, gateway, images]
     steps:
+      # A step and not a condition of the job: GitHub shows a run whose deploy was skipped as green.
+      - name: Is this a re-run?
+        if: github.run_attempt != 1
+        run: |
+          echo "::error::Nothing was deployed: this is a re-run. Use Run workflow on the branch staging."
+          exit 1
       - name: Is this still the newest commit?
         shell: bash # the default one overlooks a failure before the pipe
         run: |

@@ -40,7 +40,7 @@ took 15 minutes and a database of 254 MB in a test on a laptop.
 Every push deploys. On the branch `staging` it tests and builds everything, puts it on staging and shows a release
 (`sha256:…`). On `main` it puts the release on production that ran on staging with exactly the same files, and fails if
 there is none. To repeat a deploy, or to go back to an older release: Actions > **Deploy to the app server** > Run
-workflow. Variable of the repo:
+workflow. Not "Re-run jobs": a re-run never deploys. Variable of the repo:
 `AWS_REGION`. Secret of the repo, only so that GitHub masks it in the logs: `AWS_ACCOUNT_ID`. The role `outpost-<environment>-graph-deploy` accepts only this workflow.
 
 A release is one small image with `compose.yml`, `settings.txt`, the hooks `before-deploy.sh` and `check.sh`, and
