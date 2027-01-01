@@ -29,7 +29,7 @@ jobs:
   staging:
     if: github.ref == 'refs/heads/staging'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120 # longer than stack-deploy.sh waits for the server
     permissions:
       contents: read
       id-token: write
@@ -50,7 +50,7 @@ jobs:
     # Not a re-run: for AWS that still comes from whoever started the first one, but others can click it too.
     if: github.ref == 'refs/heads/main' && github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120 # longer than stack-deploy.sh waits for the server
     permissions:
       contents: read
       id-token: write
