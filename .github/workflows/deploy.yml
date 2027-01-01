@@ -33,6 +33,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    needs: [mappings]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,3 +64,14 @@ jobs:
         env:
           OUTPOST_ENV: production
           RELEASE: ${{ inputs.release }}
+
+  mappings:
+    if: github.ref == 'refs/heads/staging'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the mappings
+        run: .github/scripts/mapping-tests.sh

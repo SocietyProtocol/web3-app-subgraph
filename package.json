@@ -17,7 +17,7 @@
     "create-local": "graph create --node http://localhost:8020/ society-mainnet",
     "remove-local": "graph remove --node http://localhost:8020/ society-mainnet",
     "deploy-local": "yarn run build:mainnet && graph deploy --node http://localhost:8020/ --ipfs http://localhost:5001 society-mainnet",
-    "test": "yarn run codegen:sepolia && graph test"
+    "test": "yarn run codegen:sepolia && graph test --version 0.6.0"
   },
   "dependencies": {
     "@graphprotocol/graph-cli": "0.98.1",
