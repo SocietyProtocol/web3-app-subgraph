@@ -41,10 +41,17 @@ if [[ $OUTPOST_ENV == staging ]]; then
     docker push --quiet "$registry/$2:$tag" > /dev/null
     docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$1" | grep "^$registry/$2@"
   }
+  services=(graph-node postgres gateway kubo kubo-proxy)
+  pushed=$(mktemp -d) pushes=()
+  for service in "${services[@]}"; do
+    push "graph-$service:build" "$service" > "$pushed/$service" &
+    pushes+=($!)
+  done
+  for push in "${pushes[@]}"; do wait "$push"; done # one by one: a plain wait overlooks a failure
   : > images.env
-  for service in graph-node postgres gateway kubo kubo-proxy; do
-    image=$(push "graph-$service:build" "$service")
-    echo "$(tr a-z- A-Z_ <<< "$service")_IMAGE=$image" >> images.env
+  for service in "${services[@]}"; do
+    image=$(< "$pushed/$service")
+    echo "$(tr a-z- A-Z_ <<< "$service")_IMAGE=${image:?}" >> images.env
   done
   docker build --quiet --platform linux/amd64 --file release.Dockerfile --tag graph-release:build . > /dev/null
   RELEASE=$(push graph-release:build release)
