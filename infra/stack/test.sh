@@ -19,7 +19,9 @@ token=$(openssl rand -hex 32)
 password=$(openssl rand -hex 24)
 echo "POSTGRES_PASSWORD=$password" | tee env/postgres.env > env/graph-node.env
 echo "GRAPH_QUERY_GATEWAY_TOKEN=$token" > env/gateway.env
-docker compose up --detach --wait --wait-timeout 300 || { docker compose logs --tail 50; fail 'the stack did not start'; }
+limit=$(sed -n 's/^x-start-limit: *\([0-9]\{1,\}\).*/\1/p' compose.yml) # read as the server does
+[[ -n $limit ]] || fail 'compose.yml has no start limit'
+docker compose up --detach --wait --wait-timeout "$limit" || { docker compose logs --tail 50; fail 'the stack did not start'; }
 
 [[ $(docker compose exec --no-TTY postgres psql --no-align --tuples-only --command \
   "select rolsuper or rolcreaterole or rolcreatedb from pg_roles where rolname = 'graph'") == f ]] || fail 'graph has too many rights'
